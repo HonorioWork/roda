@@ -97,7 +97,11 @@ namespace RodaWindows
             Controls.Add(startupStatus);
             HandleCreated += delegate { ApplyTitleBar(true); };
             Load += delegate { FitAndCenterWindow(); };
-            Activated += delegate { SetMemoryMode(false); };
+            Activated += delegate
+            {
+                SetMemoryMode(false);
+                PostWindowState("RODA_FOREGROUND");
+            };
             Deactivate += delegate { SetMemoryMode(true); };
             Resize += delegate
             {
@@ -167,8 +171,8 @@ namespace RodaWindows
                 core.Settings.UserAgent = core.Settings.UserAgent + " RodaWindows/" + CurrentVersion;
                 core.NavigationCompleted += delegate
                 {
-                    bool background = !Visible || WindowState == FormWindowState.Minimized || !ContainsFocus;
-                    SetMemoryMode(background);
+                    bool background = !Visible || WindowState == FormWindowState.Minimized;
+                    SetMemoryMode(background || !ContainsFocus);
                     PostWindowState(background ? "RODA_BACKGROUND" : "RODA_FOREGROUND");
                 };
 
