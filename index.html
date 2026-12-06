@@ -613,9 +613,12 @@ function openMessageSearch({box,title,label,supportsPins=false,authorField,autho
  dialog.addEventListener('close',()=>{request?.abort();dialog.remove()},{once:true});
  document.body.append(dialog);dialog.showModal();input.focus();
 }
-function olderMessageQuery(query,{id,created_at:timestamp},includeCursor=false){
+function messageCursorFilter({id,created_at:timestamp},direction,includeCursor=false){
  if(!/^[0-9a-f-]{36}$/i.test(id)||!/^\d{4}-\d{2}-\d{2}T[\d:.+-]+Z?$/.test(timestamp))throw new Error('Invalid history cursor');
- return query.or('created_at.lt.'+timestamp+',and(created_at.eq.'+timestamp+',id.'+(includeCursor?'lte':'lt')+'.'+id+')');
+ return 'created_at.'+direction+'.'+timestamp+',and(created_at.eq.'+timestamp+',id.'+(includeCursor?direction+'e':direction)+'.'+id+')';
+}
+function olderMessageQuery(query,cursor,includeCursor=false){
+ return query.or(messageCursorFilter(cursor,'lt',includeCursor));
 }
 // ---------- voz, vídeo e tela (LiveKit) ----------
 let voiceChannel=null,voiceServer=null,voiceStage=null,ownerCallStartedAt=0,ownerUsageLastTick=0,ownerUsageSessionSeconds=0,ownerUsageStoredSeconds=0,ownerUsageLastSave=0,ownerUsageTimer=null;
@@ -717,6 +720,17 @@ async function prejoin(c){if(document.querySelector('#prejoin'))return;const dia
   try{stream=await navigator.mediaDevices.getUserMedia({audio:microphoneOptions(),video:cameraOptions()});video.srcObject=stream;await fillDevices();const audioStream=new MediaStream(stream.getAudioTracks()),AudioCtor=window.AudioContext||window.webkitAudioContext;context=new AudioCtor();analyser=context.createAnalyser();source=context.createMediaStreamSource(audioStream);const data=new Uint8Array(analyser.frequencyBinCount);source.connect(analyser);const tick=()=>{if(stopped)return;analyser.getByteFrequencyData(data);meterFill.style.width=Math.min(100,Math.max(...data)/2.2)+'%';frame=requestAnimationFrame(tick)};tick();status.textContent='Prévia local. Nada foi enviado para a chamada.'}catch(error){await fillDevices().catch(()=>{});const denied=error?.name==='NotAllowedError'||error?.name==='PermissionDeniedError';status.textContent=denied?'Câmera ou microfone bloqueado. Você ainda pode entrar e liberar depois pelos botões da chamada.':'Não foi possível abrir a prévia. Você ainda pode entrar sem câmera.'}
   enter.onclick=async()=>{if(enter.disabled)return;enter.disabled=true;enter.textContent='Entrando…';devicePreferences={...devicePreferences,input:mic.value,output:speaker.value,camera:camera.value};try{localStorage.setItem('roda-devices',JSON.stringify(devicePreferences))}catch{}await stop();await join(c)};cancel.onclick=()=>stop();dialog.addEventListener('cancel',e=>{e.preventDefault();stop()});dialog.append(el('h2',{textContent:'Antes de entrar'}),el('div',{className:'prejoin-grid'},el('div',{},video,meter,status),el('div',{className:'prejoin-controls'},el('label',{textContent:'Microfone'}),mic,el('label',{textContent:'Alto-falante'}),speaker,el('label',{textContent:'Câmera'}),camera,el('p',{className:'muted prejoin-help',textContent:'A prévia é local. Se bloquear a permissão, a sala ainda abrirá sem microfone e câmera.'}),el('div',{className:'home-actions'},cancel,enter))));document.body.append(dialog);dialog.showModal()}
 function screenAudioPublication(participant){return [...participant.audioTrackPublications.values()].find(pub=>isScreenAudioSource(pub.source)&&!pub.isMuted)}
+const SCREEN_RESOLUTION_OPTIONS=[['480','480p (até 30 FPS)'],['720','720p'],['1080','1080p']];
+function chooseScreenSharePreset(presets,resolution,fps){
+ if(resolution==='480'){
+  const frameRate=fps===15?15:30;
+  return {resolution:{width:854,height:480,frameRate},encoding:{maxBitrate:frameRate===15?650000:1000000,maxFramerate:frameRate}};
+ }
+ const height=resolution==='720'?'720':'1080';
+ const base=presets['h'+height+'fps'+(fps===60?60:30)]||presets['h'+height+'fps30'];
+ if(fps!==15)return base;
+ return {resolution:{...base.resolution,frameRate:15},encoding:{...base.encoding,maxFramerate:15,maxBitrate:Math.round(base.encoding.maxBitrate*.65)}};
+}
 function screenShareCaptureOptions(preset){
  const withAudio=userSettings.voice.shareAudio!==false;
  return {audio:withAudio?{autoGainControl:false,echoCancellation:false,noiseSuppression:false,channelCount:{ideal:2},restrictOwnAudio:true}:false,systemAudio:withAudio?'include':'exclude',suppressLocalAudioPlayback:false,surfaceSwitching:'include',selfBrowserSurface:'exclude',preferCurrentTab:false,video:{displaySurface:'monitor'},resolution:preset.resolution}
@@ -813,7 +827,7 @@ async function join(c){
   if(attempt!==voiceAttempt||room!==current)return;
   const lp=current.localParticipant;
   const cb=(id,iconName,t,fn)=>el('button',{id,className:'cb',title:t,ariaLabel:t,onclick:async()=>{try{await fn()}catch{toast('Não foi possível ativar '+t.toLowerCase()+'. Confira as permissões do navegador.')}if(room===current)draw()}},Icon(iconName,21));
-   voiceStage.querySelector('#ctl').replaceChildren(el('select',{id:'screen-resolution',title:'Resolução da tela — escolha antes de compartilhar',ariaLabel:'Resolução do compartilhamento',onchange:e=>screenResolution=e.target.value},...['720','1080'].map(v=>el('option',{value:v,textContent:v+'p',selected:v===screenResolution}))),cb('b-mic','mic','Microfone',()=>setCallMicrophone(lp,!lp.isMicrophoneEnabled)),cb('b-cam','video','Câmera',async()=>{if(lp.isCameraEnabled)return lp.setCameraEnabled(false);await lp.setCameraEnabled(true,cameraOptions());await applyCameraFilter(lp)}),cb('b-flip','rotate-camera','Virar câmera frontal ou traseira',()=>flipCamera(lp)),...(navigator.mediaDevices?.getDisplayMedia?[cb('b-scr','screen','Compartilhar tela',()=>{const key=screenResolution==='1080'?(screenFps===60?'h1080fps60':'h1080fps30'):(screenFps===60?'h720fps60':'h720fps30'),preset=L.ScreenSharePresets[key]||L.ScreenSharePresets[screenResolution==='1080'?'h1080fps30':'h720fps30'];return toggleScreenShare(lp,preset)})]:[]),cb('b-audio','volume','Ativar áudio',()=>activateCallAudio(current)),el('button',{className:'cb dg',title:'Sair da sala',ariaLabel:'Sair da sala',onclick:()=>{leaveVoice();if(ch?.id===c.id)voiceView(c);note('Você saiu da sala de voz.')}},Icon('phone-off',21)));
+   voiceStage.querySelector('#ctl').replaceChildren(el('select',{id:'screen-resolution',title:'Resolução da tela — escolha antes de compartilhar',ariaLabel:'Resolução do compartilhamento',onchange:e=>screenResolution=e.target.value},...SCREEN_RESOLUTION_OPTIONS.map(([value,label])=>el('option',{value,textContent:label,selected:value===screenResolution}))),cb('b-mic','mic','Microfone',()=>setCallMicrophone(lp,!lp.isMicrophoneEnabled)),cb('b-cam','video','Câmera',async()=>{if(lp.isCameraEnabled)return lp.setCameraEnabled(false);await lp.setCameraEnabled(true,cameraOptions());await applyCameraFilter(lp)}),cb('b-flip','rotate-camera','Virar câmera frontal ou traseira',()=>flipCamera(lp)),...(navigator.mediaDevices?.getDisplayMedia?[cb('b-scr','screen','Compartilhar tela',()=>{return toggleScreenShare(lp,chooseScreenSharePreset(L.ScreenSharePresets,screenResolution,screenFps))})]:[]),cb('b-audio','volume','Ativar áudio',()=>activateCallAudio(current)),el('button',{className:'cb dg',title:'Sair da sala',ariaLabel:'Sair da sala',onclick:()=>{leaveVoice();if(ch?.id===c.id)voiceView(c);note('Você saiu da sala de voz.')}},Icon('phone-off',21)));
   draw();
  }catch(e){if(attempt===voiceAttempt){const raw=e?.message||'Falha desconhecida ao conectar.';console.error('Falha ao entrar na chamada',e);try{await leaveVoice()}catch{room=null;voiceChannel=null;voiceStage=null}const message=raw.includes("reading 'close'")?'A chamada anterior ainda estava encerrando. O Roda concluiu a limpeza; tente entrar novamente.':raw;if(ch?.id===c.id){voiceView(c);const tiles=$('#tiles');tiles?.replaceChildren(ErrorState('Não foi possível entrar na chamada',message,()=>prejoin(c)));note(message)}}}
  finally{if(attempt===voiceAttempt){joining=false;updateVoiceDock();if(button?.isConnected){button.disabled=false;button.textContent='Entrar na sala de voz'}}}
@@ -910,7 +924,8 @@ function draw(){
  const q=room.localParticipant;
  [['b-mic',q.isMicrophoneEnabled],['b-cam',q.isCameraEnabled],['b-scr',q.isScreenShareEnabled]].forEach(([id,on])=>{const b=voiceStage.querySelector('#'+id);if(b){b.className='cb'+(on?' on':id==='b-mic'?' off':'');b.setAttribute('aria-pressed',String(on))}});
  const audioButton=voiceStage.querySelector('#b-audio');if(audioButton){const on=room.canPlaybackAudio!==false;audioButton.className='cb'+(on?' on':'');audioButton.setAttribute('aria-pressed',String(on));audioButton.title=on?'Áudio ativado':'Ativar áudio';audioButton.setAttribute('aria-label',audioButton.title)}
- const resolution=voiceStage.querySelector('#screen-resolution');if(resolution)resolution.disabled=q.isScreenShareEnabled;
+ const resolution=voiceStage.querySelector('#screen-resolution');
+ if(resolution){resolution.value=screenResolution;resolution.disabled=q.isScreenShareEnabled}
  let audio=voiceStage.querySelector('.remote-audio');if(!audio){audio=el('div',{className:'remote-audio',hidden:true});voiceStage.append(audio)}
  const wanted=new Set(),audioWanted=new Set();
  const existingTiles=new Map([...T.children].map(tile=>[tile.dataset.key,tile]));
@@ -993,7 +1008,7 @@ let userSettings=mergeSettings(),settingsAvailable=true,outputVolume=1,callSound
 let devicePreferences={input:'',output:'',camera:'',facingMode:'user'};
 try{devicePreferences={input:'',output:'',camera:'',facingMode:'user',...JSON.parse(localStorage.getItem('roda-devices')||'{}')};vol=JSON.parse(localStorage.getItem('roda-participant-volumes')||'{}');userSettings.appearance.compact=localStorage.getItem('roda-compact')==='true';userSettings.voice.outputVolume=Math.min(1,Math.max(0,Number(localStorage.getItem('roda-output')??1)));userSettings.voice.callSounds=localStorage.getItem('roda-call-sounds')!=='false'}catch{}
 function applySettings(){
- const a=userSettings.appearance,v=userSettings.voice,isLight=a.theme==='light'||(a.theme==='system'&&matchMedia('(prefers-color-scheme:light)').matches);document.body.classList.toggle('theme-light',isLight);document.body.classList.toggle('theme-amoled',a.theme==='amoled');document.querySelector('meta[name="theme-color"]')?.setAttribute('content',isLight?'#eef1f5':a.theme==='amoled'?'#000000':'#1a1a1e');if(nativeWindows&&window.chrome?.webview)try{window.chrome.webview.postMessage('RODA_THEME\t'+(isLight?'light':'dark'))}catch{}document.body.classList.toggle('compact',!!a.compact);document.body.classList.toggle('high-contrast',!!a.highContrast);document.body.classList.toggle('reduce-motion',!!a.reduceMotion);document.body.classList.toggle('hide-avatars',a.showAvatars===false);document.documentElement.style.setProperty('--chat-font',(Math.min(22,Math.max(12,Number(a.fontSize)||14)))+'px');outputVolume=Math.min(1,Math.max(0,Number(v.outputVolume)??1));callSounds=v.callSounds!==false;screenResolution=v.screenResolution==='720'?'720':'1080';screenFps=Number(v.screenFps)===60?60:30;if(room)draw();
+ const a=userSettings.appearance,v=userSettings.voice,isLight=a.theme==='light'||(a.theme==='system'&&matchMedia('(prefers-color-scheme:light)').matches);document.body.classList.toggle('theme-light',isLight);document.body.classList.toggle('theme-amoled',a.theme==='amoled');document.querySelector('meta[name="theme-color"]')?.setAttribute('content',isLight?'#eef1f5':a.theme==='amoled'?'#000000':'#1a1a1e');if(nativeWindows&&window.chrome?.webview)try{window.chrome.webview.postMessage('RODA_THEME\t'+(isLight?'light':'dark'))}catch{}document.body.classList.toggle('compact',!!a.compact);document.body.classList.toggle('high-contrast',!!a.highContrast);document.body.classList.toggle('reduce-motion',!!a.reduceMotion);document.body.classList.toggle('hide-avatars',a.showAvatars===false);document.documentElement.style.setProperty('--chat-font',(Math.min(22,Math.max(12,Number(a.fontSize)||14)))+'px');outputVolume=Math.min(1,Math.max(0,Number(v.outputVolume)??1));callSounds=v.callSounds!==false;screenResolution=SCREEN_RESOLUTION_OPTIONS.some(([value])=>value===v.screenResolution)?v.screenResolution:'1080';screenFps=[15,30,60].includes(Number(v.screenFps))?Number(v.screenFps):30;if(room)draw();
  try{localStorage.setItem('roda-compact',String(!!a.compact));localStorage.setItem('roda-output',String(outputVolume));localStorage.setItem('roda-call-sounds',String(callSounds));localStorage.setItem('roda-devices',JSON.stringify(devicePreferences))}catch{}
 }
 async function loadUserSettings(){
@@ -1062,7 +1077,7 @@ function openSettings(initialPage='account'){
    const meter=el('span'),test=el('button',{className:'pri',textContent:'Testar microfone'}),camera=el('button',{textContent:'Prévia da câmera'}),video=el('video',{className:'device-preview',autoplay:true,muted:true,playsInline:true,hidden:true});
    test.onclick=async()=>{if(stream){stopMedia();meter.style.width='0';test.textContent='Testar microfone';return}try{stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:devicePreferences.input?{exact:devicePreferences.input}:undefined,noiseSuppression:draft.voice.noiseSuppression,echoCancellation:draft.voice.echoCancellation,autoGainControl:draft.voice.autoGainControl}});context=new AudioContext();const analyser=context.createAnalyser(),data=new Uint8Array(256);analyser.fftSize=256;context.createMediaStreamSource(stream).connect(analyser);const tick=()=>{analyser.getByteTimeDomainData(data);let sum=0;for(const value of data)sum+=(value-128)**2;meter.style.width=Math.min(100,Math.sqrt(sum/data.length)*4)+'%';frame=requestAnimationFrame(tick)};tick();test.textContent='Parar teste'}catch{status.textContent='Não foi possível acessar o microfone.'}};
     camera.onclick=async()=>{stopMedia();try{stream=await navigator.mediaDevices.getUserMedia({video:cameraOptions()});video.srcObject=stream;video.hidden=false;video.style.transform=draft.voice.mirrorCamera&&devicePreferences.facingMode!=='environment'?'scaleX(-1)':'';video.style.filter=CAMERA_FILTERS[draft.voice.cameraFilter||'none']?.css||'none'}catch{status.textContent='Não foi possível acessar a câmera.'}};
-   body=el('div',{},devices,el('hr'),el('label',{textContent:'Volume de saída'}),percent,range,el('div',{className:'settings-grid'},selectField('Qualidade da tela',draft.voice.screenResolution,v=>draft.voice.screenResolution=v,[['720','720p'],['1080','1080p']]),selectField('Quadros por segundo',String(draft.voice.screenFps),v=>draft.voice.screenFps=Number(v),[['30','30 FPS'],['60','60 FPS']])),checkField('Compartilhar áudio do sistema',draft.voice.shareAudio,v=>draft.voice.shareAudio=v),checkField('Sons de entrada, saída e chamada',draft.voice.callSounds,v=>draft.voice.callSounds=v),checkField('Supressão de ruído',draft.voice.noiseSuppression,v=>draft.voice.noiseSuppression=v),checkField('Cancelamento de eco',draft.voice.echoCancellation,v=>draft.voice.echoCancellation=v),checkField('Controle automático de ganho',draft.voice.autoGainControl,v=>draft.voice.autoGainControl=v),checkField('Espelhar minha câmera',draft.voice.mirrorCamera,v=>draft.voice.mirrorCamera=v),selectField('Filtro da webcam',draft.voice.cameraFilter||'none',v=>{draft.voice.cameraFilter=v;video.style.filter=CAMERA_FILTERS[v]?.css||'none'},Object.entries(CAMERA_FILTERS).map(([key,item])=>[key,item.label])),el('p',{className:'muted',textContent:'Ruído, eco e ganho são aplicados imediatamente ao microfone da chamada. O filtro da webcam também é enviado aos participantes.'}),el('div',{className:'settings-row'},test,camera),el('div',{className:'mic-meter',ariaHidden:'true'},meter),video);
+   body=el('div',{},devices,el('hr'),el('label',{textContent:'Volume de saída'}),percent,range,el('div',{className:'settings-grid'},selectField('Qualidade da tela',draft.voice.screenResolution,v=>draft.voice.screenResolution=v,SCREEN_RESOLUTION_OPTIONS),selectField('Quadros por segundo',String(draft.voice.screenFps),v=>draft.voice.screenFps=Number(v),[['15','15 FPS'],['30','30 FPS'],['60','60 FPS (720p/1080p)']])),checkField('Compartilhar áudio do sistema',draft.voice.shareAudio,v=>draft.voice.shareAudio=v),checkField('Sons de entrada, saída e chamada',draft.voice.callSounds,v=>draft.voice.callSounds=v),checkField('Supressão de ruído',draft.voice.noiseSuppression,v=>draft.voice.noiseSuppression=v),checkField('Cancelamento de eco',draft.voice.echoCancellation,v=>draft.voice.echoCancellation=v),checkField('Controle automático de ganho',draft.voice.autoGainControl,v=>draft.voice.autoGainControl=v),checkField('Espelhar minha câmera',draft.voice.mirrorCamera,v=>draft.voice.mirrorCamera=v),selectField('Filtro da webcam',draft.voice.cameraFilter||'none',v=>{draft.voice.cameraFilter=v;video.style.filter=CAMERA_FILTERS[v]?.css||'none'},Object.entries(CAMERA_FILTERS).map(([key,item])=>[key,item.label])),el('p',{className:'muted',textContent:'Ruído, eco e ganho são aplicados imediatamente ao microfone da chamada. O filtro da webcam também é enviado aos participantes.'}),el('div',{className:'settings-row'},test,camera),el('div',{className:'mic-meter',ariaHidden:'true'},meter),video);
    }else if(page==='notifications'){
     const permission=systemNotificationState();body=el('div',{},el('div',{className:'settings-card'},el('h3',{textContent:'Avisos dentro do Roda'}),el('p',{textContent:'Ativos. Chamadas privadas sempre aparecem na tela do Roda, mesmo quando o Windows ou o navegador bloqueia avisos externos.'}),el('button',{className:'pri',textContent:'Ativar e testar som interno',onclick:async()=>{await unlockCallAudio(!nativeWindows);if(nativeWindows){notifyNativeCallRinging(true,'Teste de chamada');setTimeout(()=>notifyNativeCallRinging(false),3200)}pushAppNotification('Teste concluído','Os avisos internos e o toque estão ativos neste aparelho.','test');status.textContent='Som de chamada testado.'}})),el('div',{className:'settings-card'},el('h3',{textContent:'Avisos do sistema'}),el('p',{textContent:permission.text}),el('button',{textContent:permission.action,onclick:enableCallNotifications})),checkField('Notificações na área de trabalho',draft.notifications.desktop,v=>draft.notifications.desktop=v),checkField('Tocar ao receber chamada privada',draft.notifications.calls,v=>draft.notifications.calls=v),checkField('Som de mensagens',draft.notifications.messages,v=>draft.notifications.messages=v),checkField('Sons ao entrar e sair da voz',draft.notifications.voice,v=>draft.notifications.voice=v));
   }else if(page==='privacy'){
@@ -1169,13 +1184,53 @@ function showSystemNotification(title,body,tag='roda',force=false){
 const notificationBody=message=>String(message?.content||'').trim()||(message?.attachment_name?'Enviou '+message.attachment_name:'Enviou uma nova mensagem');
 let messageNotificationChannel=null;
 const notifiedMessageIds=new Set();
+function notificationMutePreference(kind,id,next){
+ if(!me?.id||!id)return false;
+ const key='roda-mute:'+me.id+':'+kind+':'+id;
+ try{
+  if(next===true)localStorage.setItem(key,'1');
+  if(next===false)localStorage.removeItem(key);
+  return localStorage.getItem(key)==='1';
+ }catch{return false}
+}
+function notificationScopeControls(){
+ if(viewMode!=='server'||!srv)return null;
+ const toggle=(kind,id,name)=>{
+  const button=el('button',{type:'button',title:'Esta preferência vale neste aparelho'});
+  const render=()=>{
+   const muted=notificationMutePreference(kind,id);
+   button.textContent='Silenciar '+name.toLowerCase();
+   button.setAttribute('aria-pressed',String(muted));
+  };
+  button.onclick=()=>{
+   const next=!notificationMutePreference(kind,id);
+   if(notificationMutePreference(kind,id,next)!==next)toast('Não foi possível salvar a preferência neste aparelho.');
+   render();
+  };
+  render();return button;
+ };
+ const controls=el('div',{className:'notification-scope',role:'group',ariaLabel:'Silenciar notificações neste aparelho'},
+  el('strong',{textContent:'Silenciar notificações neste aparelho'}),toggle('server',srv.id,'Servidor'));
+ if(ch?.kind==='text')controls.append(toggle('channel',ch.id,'Canal'));
+ return controls;
+}
 function stopMessageNotifications(){if(messageNotificationChannel){sb.removeChannel(messageNotificationChannel);messageNotificationChannel=null}notifiedMessageIds.clear()}
 function rememberNotifiedMessage(id){if(!id||notifiedMessageIds.has(id))return false;notifiedMessageIds.add(id);if(notifiedMessageIds.size>200)notifiedMessageIds.delete(notifiedMessageIds.values().next().value);return true}
 async function notifyChannelMessage(message){
  if(!me||message.user_id===me.id||!rememberNotifiedMessage('channel:'+message.id)||!userSettings.notifications.desktop||!userSettings.notifications.messages)return;
  if(!appIsBackgrounded()&&viewMode==='server'&&ch?.id===message.channel_id)return;
- const[authorResult,channelResult]=await Promise.all([profileById(message.user_id),sb.from('channels').select('name,server_id,servers(name)').eq('id',message.channel_id).maybeSingle()]);
- const author=authorResult?tagged(authorResult):(names[message.user_id]||'Alguém'),channel=channelResult.data,title=author+' em #'+(channel?.name||'canal'),body=notificationBody(message);
+ if(notificationMutePreference('channel',message.channel_id))return;
+ const account=me.id;
+ const current=chs.find(channel=>channel.id===message.channel_id);
+ let channel=current?.server_id?current:null;
+ if(!channel){
+  const response=await sb.from('channels').select('name,server_id').eq('id',message.channel_id).maybeSingle();
+  channel=response.data;
+ }
+ if(me?.id!==account||!channel||notificationMutePreference('server',channel.server_id))return;
+ const authorResult=await profileById(message.user_id);
+ if(me?.id!==account||notificationMutePreference('channel',message.channel_id)||notificationMutePreference('server',channel.server_id))return;
+ const author=authorResult?tagged(authorResult):(names[message.user_id]||'Alguém'),title=author+' em #'+channel.name,body=notificationBody(message);
  pushAppNotification(title,body,'message');showSystemNotification(title,body,'roda-channel-'+message.channel_id)
 }
 async function notifyDirectMessage(message){
@@ -1195,7 +1250,7 @@ function openNotificationCenter(){
  unreadNotifications=0;updateNotificationBadge();const existing=document.querySelector('.notification-dialog');if(existing){existing.showModal();return}
  const dialog=el('dialog',{className:'notification-dialog',ariaLabel:'Central de notificações'}),list=el('div',{className:'notification-list'}),close=()=>{dialog.close();dialog.remove()};
  if(appNotifications.length)list.append(...appNotifications.map(item=>el('article',{className:'notification-item'},el('strong',{textContent:item.title}),el('p',{textContent:item.body}),el('time',{textContent:new Date(item.createdAt).toLocaleString()}))));else list.append(el('div',{className:'notification-empty'},el('b',{textContent:'Tudo tranquilo por aqui'}),el('p',{textContent:'Chamadas privadas e avisos importantes aparecerão nesta central.'})));
- dialog.append(el('div',{className:'notification-head'},el('h2',{textContent:'Notificações'}),el('button',{textContent:'Limpar',onclick:()=>{appNotifications=[];storeAppNotifications();list.replaceChildren(el('div',{className:'notification-empty',textContent:'Nenhuma notificação.'}))}}),el('button',{textContent:'×',ariaLabel:'Fechar',onclick:close})),list);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});document.body.append(dialog);dialog.showModal()
+ const scope=notificationScopeControls();dialog.append(el('div',{className:'notification-head'},el('h2',{textContent:'Notificações'}),el('button',{textContent:'Limpar',onclick:()=>{appNotifications=[];storeAppNotifications();list.replaceChildren(el('div',{className:'notification-empty',textContent:'Nenhuma notificação.'}))}}),el('button',{textContent:'×',ariaLabel:'Fechar',onclick:close})),...(scope?[scope]:[]),list);dialog.addEventListener('cancel',e=>{e.preventDefault();close()});document.body.append(dialog);dialog.showModal()
 }
 $('#notif-btn').onclick=openNotificationCenter;updateNotificationBadge();
 function avatarFor(name,size){
@@ -1450,13 +1505,36 @@ async function openDM(peer){
    if(error){status.textContent='Mensagens privadas indisponíveis. Tente novamente em instantes.';return}
    const incoming=data.slice().reverse();
    if(JSON.stringify(incoming)===JSON.stringify(recent)&&scrollRestored)return;
+   const previousLatest=recent.at(-1),firstIncoming=incoming[0],gapPages=[];
+   // A disjoint latest page may conceal a gap. Read only the missing interval, newest first.
+   if(data.length===pageSize&&previousLatest&&compareMessageOrder(firstIncoming,previousLatest)>0){
+    let boundary=firstIncoming;
+    status.hidden=false;status.textContent='Recuperando mensagens da conversa…';
+    try{
+     for(;;){
+      const missing=olderMessageQuery(query().or(messageCursorFilter(previousLatest,'gt')),boundary);
+      const {data:page,error:gapError}=await missing;
+      if(!isCurrent())return;
+      if(gapError)throw gapError;
+      if(!page.length)break;
+      const next=page.at(-1);
+      if(compareMessageOrder(next,boundary)>=0)throw new Error('Cursor não avançou');
+      gapPages.push(page);boundary=next;
+      if(page.length<pageSize)break;
+     }
+    }catch{status.textContent='Ainda não foi possível recuperar as mensagens. Tentaremos novamente.';return}
+    status.hidden=true;
+    // Preserve the old page and reading anchor only if there were actual missing rows.
+    if(gapPages.length)expanded=true;
+   }
    if(expanded){
     const oldest=incoming[0],ids=new Set(incoming.map(message=>message.id));
     // Keep loaded messages outside the latest page. Rows missing inside that page were removed.
     const retained=new Map();
     if(data.length===pageSize)for(const message of [...older,...recent]){
-     if(!ids.has(message.id)&&(message.created_at<oldest.created_at||(message.created_at===oldest.created_at&&message.id<oldest.id)))retained.set(message.id,message);
+     if(!ids.has(message.id)&&compareMessageOrder(message,oldest)<0)retained.set(message.id,message);
     }
+    for(const page of gapPages.reverse())for(const message of page.slice().reverse())retained.set(message.id,message);
     older=[...retained.values()];
    }else{
     cursor=data.at(-1);historyButton.hidden=data.length<pageSize;
@@ -1494,6 +1572,12 @@ async function openDM(peer){
  const actions=el('div',{className:'dm-actions'},el('button',{className:'dm-icon-action',title:'Iniciar chamada de voz',ariaLabel:'Iniciar chamada de voz',onclick:()=>openPrivateCall(peer)},Icon('phone',19)),el('button',{className:'dm-icon-action',title:'Iniciar chamada com câmera',ariaLabel:'Iniciar chamada com câmera',onclick:()=>openPrivateCall(peer,{startVideo:true})},Icon('video',19)),pinButton,el('button',{className:'dm-icon-action',title:'Adicionar amigo',ariaLabel:'Adicionar amigo',onclick:()=>requestFriendFromDm(peer)},Icon('users',19)),el('button',{className:'dm-icon-action',title:'Abrir perfil',ariaLabel:'Abrir perfil',onclick:()=>showPeerProfile(peer)},Icon('profile',19)),search);
  $('#view').replaceChildren(el('div',{className:'dm-head'},el('div',{className:'dm-peer'},avatarFor(peer.username||'?',32),el('strong',{className:'truncate',textContent:tagged(peer),title:tagged(peer)})),actions),status,history,contextBar,box,el('div',{id:'comp'},picker.chip,picker.input,picker.button,inp,button));
  stopDirectMessageUpdates=watchDirectMessages(account,peer.id,isCurrent,refresh);
+}
+function compareMessageOrder(a,b){
+ // PostgREST emits UTC timestamps. Compare fractional seconds without dropping microseconds.
+ const normalize=value=>value.replace(/(?:\+00:00|Z)$/,'').replace(/(\.\d+)?$/,(_,fraction='')=>fraction.padEnd(7,'0').replace(/^0000000$/,'.000000'));
+ const left=normalize(a.created_at),right=normalize(b.created_at);
+ return left<right?-1:left>right?1:a.id<b.id?-1:a.id>b.id?1:0;
 }
 function scheduleDraw(){if(renderFrame)return;renderFrame=requestAnimationFrame(()=>{renderFrame=0;draw()})}
 function updateSpeaking(){

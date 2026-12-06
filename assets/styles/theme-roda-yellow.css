@@ -349,6 +349,9 @@ input:disabled,select:disabled,textarea:disabled{opacity:.6;cursor:not-allowed}
 .chat-tools+#msgs{overflow-anchor:none}
 .dm-history{overflow-anchor:none}
 .dm-history[data-history-preview]>.msg:focus {background:var(--roda-selected);box-shadow:inset 2px 0 var(--ac)}
+.notification-scope {display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:12px;border-bottom:1px solid var(--ln)}
+.notification-scope strong {flex-basis:100%;font-size:var(--font-sm)}
+.notification-scope button[aria-pressed=true] {border-color:var(--ac);background:var(--roda-selected)}
 .chat-search-pinned{display:flex;align-items:center;gap:6px;margin-top:10px}
 .chat-search-pinned input{width:auto}
 .chat-search-results{display:grid;gap:4px;max-height:42dvh;overflow:auto}

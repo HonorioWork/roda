@@ -236,6 +236,41 @@ const server = http.createServer(async (req, res) => {
     assert.equal(await page.locator('body').evaluate(body=>getComputedStyle(body).backgroundColor),'rgb(0, 0, 0)');
     await page.screenshot({path:path.join(root,'bin/workspace-amoled-history.png')});
     if(capture)await page.screenshot({path:screenshotPath('roda-chat')});
+    if(!baseline){
+      await page.getByRole('button',{name:'Central de notificações'}).click();
+      const muteChannel=page.getByRole('button',{name:'Silenciar canal',exact:true});
+      const muteServer=page.getByRole('button',{name:'Silenciar servidor',exact:true});
+      await muteChannel.click();await muteServer.click();
+      assert.equal(await muteChannel.getAttribute('aria-pressed'),'true');
+      assert.equal(await muteServer.getAttribute('aria-pressed'),'true');
+      if(capture)await page.screenshot({path:screenshotPath('roda-notification-scope'),animations:'disabled'});
+      assert.deepEqual(await page.evaluate(async()=>{
+        const user=me,mode=viewMode,current=ch;
+        const before=appNotifications.length;
+        viewMode='home';
+        await notifyChannelMessage({id:'muted-fixture',user_id:'someone-else',channel_id:current.id,content:'Não notificar'});
+        notificationMutePreference('channel',current.id,false);
+        const previousServer=current.server_id;
+        current.server_id=srv.id;
+        await notifyChannelMessage({id:'muted-server-fixture',user_id:'someone-else',channel_id:current.id,content:'Não notificar'});
+        current.server_id=previousServer;
+        notificationMutePreference('channel',current.id,true);
+        const accountMuted=notificationMutePreference('server',srv.id);
+        me={id:'other-account'};
+        const otherMuted=notificationMutePreference('server',srv.id);
+        me=user;viewMode=mode;
+        return [accountMuted,otherMuted,appNotifications.length-before];
+      }),[true,false,0]);
+      await muteChannel.click();await muteServer.click();
+      await page.getByRole('dialog',{name:'Central de notificações'}).getByRole('button',{name:'Fechar',exact:true}).click();
+      const preset=await page.evaluate(()=>{
+        const low=chooseScreenSharePreset(LivekitClient.ScreenSharePresets,'480',15);
+        const capped=chooseScreenSharePreset(LivekitClient.ScreenSharePresets,'480',60);
+        const hd=chooseScreenSharePreset(LivekitClient.ScreenSharePresets,'720',15);
+        return [low.resolution.height,low.resolution.frameRate,low.encoding.maxFramerate,capped.encoding.maxFramerate,hd.resolution.height,hd.encoding.maxFramerate];
+      });
+      assert.deepEqual(preset,[480,15,15,30,720,15]);
+    }
     await page.setViewportSize({width:390,height:844});
     await page.locator('#comp').waitFor();
     assert.ok(await page.evaluate(()=>document.querySelector('#comp').getBoundingClientRect().bottom<=document.querySelector('#voice-dock').getBoundingClientRect().top));
@@ -252,7 +287,9 @@ const server = http.createServer(async (req, res) => {
     const peerId='11111111-1111-4111-8111-111111111111';
     const dms=messages.map(message=>({...message,sender_id:peerId,recipient_id:'fixture-user'}));
     const archived={...dms.at(-1),id:'00000000-0000-4000-8000-000000000000',content:'DM arquivada fora da janela'};
-    let polls=0,revision=0;
+    let polls=0,revision=0,gapRequests=0;
+    const numberedId=index=>'00000000-0000-4000-8000-'+String(index).padStart(12,'0');
+    const backlog=Array.from({length:125},(_,i)=>({...dms[0],id:numberedId(191-i),content:'DM desconectada '+(191-i)}));
     await page.route('**/rest/v1/direct_messages?*',async route=>{
       const params=new URL(route.request().url()).searchParams;
       const predicates=params.getAll('or');
@@ -266,6 +303,21 @@ const server = http.createServer(async (req, res) => {
         await route.fulfill({json:[archived]});return;
       }
       if(predicates.length>1){
+        if(predicates.length===3){
+          assert.match(predicates[1],/id\.gt\.00000000-0000-4000-8000-000000000066/);
+          const boundary=predicates[2].match(/id\.lt\.(00000000-0000-4000-8000-\d+)/)?.[1];
+          assert.ok(boundary);
+          gapRequests++;
+          if(gapRequests===1){
+            revision=4;
+            await page.evaluate(id=>{
+              const event={new:{sender_id:id,recipient_id:me.id}};
+              window.fixtureDM.hooks[0].handler(event);
+              window.fixtureDM.hooks[0].handler(event);
+            },peerId);
+          }
+          await route.fulfill({json:backlog.filter(message=>message.id<boundary).slice(0,60)});return;
+        }
         if(predicates[1].includes('id.lte.00000000-0000-4000-8000-000000000000')){
           await route.fulfill({json:[archived]});return;
         }
@@ -275,8 +327,9 @@ const server = http.createServer(async (req, res) => {
       polls++;
       const latest={...dms[0],id:'00000000-0000-4000-8000-000000000065',content:'Mensagem recebida durante a leitura'};
       const recovered={...latest,id:'00000000-0000-4000-8000-000000000066',content:'Mensagem após reconexão'};
-      const newest=revision===2?[recovered,latest]:revision===1||baseline&&polls>1?[latest]:[];
-      await route.fulfill({json:[...newest,...dms.slice(0,60-newest.length)]});
+      const concurrent={...recovered,id:numberedId(192),content:'DM durante a recuperação'};
+      const newest=revision===4?[concurrent,...backlog]:revision===3?backlog:revision===2?[recovered,latest]:revision===1||baseline&&polls>1?[latest]:[];
+      await route.fulfill({json:[...newest,...dms].slice(0,60)});
     });
     if(!baseline)await page.evaluate(()=>{
       const original=sb.channel.bind(sb),remove=sb.removeChannel.bind(sb);
@@ -341,6 +394,15 @@ const server = http.createServer(async (req, res) => {
       await page.evaluate(()=>{window.fixtureDM.status('CHANNEL_ERROR');window.fixtureDM.status('SUBSCRIBED')});
       await page.getByText('Mensagem após reconexão',{exact:true}).waitFor({state:'attached'});
       assert.equal(await page.locator('#msgs .msg').count(),66);
+      revision=3;
+      const gapStart=performance.now();
+      await page.evaluate(()=>{window.fixtureDM.status('CHANNEL_ERROR');window.fixtureDM.status('SUBSCRIBED')});
+      await page.getByText('DM desconectada 191',{exact:true}).waitFor({state:'attached'});
+      await page.getByText('DM durante a recuperação',{exact:true}).waitFor({state:'attached'});
+      assert.equal(gapRequests,2);
+      assert.deepEqual(await page.locator('#msgs .msg').evaluateAll(rows=>rows.map(row=>Number(row.id.slice(-12)))),Array.from({length:192},(_,i)=>i+1));
+      assert.equal(await page.evaluate(()=>window.dmAnchor.isConnected),true);
+      console.log('DM fixture: 125 rows recovered, concurrent insert included; 2 latest GETs + 2 cursor pages in '+Math.round(performance.now()-gapStart)+'ms');
       await page.evaluate(()=>{
         room.localParticipant.connectionQuality='poor';updateCallQuality();
       });
