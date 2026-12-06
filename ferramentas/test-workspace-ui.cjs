@@ -7,7 +7,7 @@ const { chromium } = require('C:/Users/Honorio/.cache/codex-runtimes/codex-prima
 const root = path.resolve(__dirname, '..');
 const baseline=process.argv.includes('--baseline');
 const baselineAssets=baseline?new Map(['index.html','assets/styles/theme-roda-yellow.css','assets/message-menu.js'].map(file=>[
-  file,execFileSync('git',['show','97f8de9:'+file],{cwd:root})
+  file,execFileSync('git',['show',(process.env.RODA_BASE_REF||'05840c9')+':'+file],{cwd:root})
 ])):null;
 const capture=process.argv.includes('--capture');
 const screenshotPath=name=>path.join(root,'bin',name+(baseline?'-before':'-after')+'.png');
@@ -76,6 +76,20 @@ const server = http.createServer(async (req, res) => {
     const after=await session.send('Performance.getMetrics');
     const metric=(data,name)=>data.metrics.find(m=>m.name===name)?.value;
     console.log(JSON.stringify({settingsMedianMs:durations[10],settingsP95Ms:durations[19],taskCpuMs:(metric(after,'TaskDuration')-metric(before,'TaskDuration'))*1000,jsHeapMiB:metric(after,'JSHeapUsedSize')/1048576,loadMs:await page.evaluate(()=>performance.getEntriesByType('navigation')[0].loadEventEnd)},null,2));
+    if(process.argv.includes('--performance')){
+      const timing=await page.evaluate(()=>{
+        const nav=performance.getEntriesByType('navigation')[0];
+        return {domInteractiveMs:nav.domInteractive,domContentLoadedMs:nav.domContentLoadedEventEnd,
+          vendorMs:performance.getEntriesByType('resource').filter(entry=>entry.name.includes('cdn.jsdelivr.net')).map(entry=>({sdk:entry.name.includes('supabase')?'Supabase':'LiveKit',duration:entry.duration}))};
+      });
+      const browserSession=await browser.newBrowserCDPSession();
+      const {processInfo}=await browserSession.send('SystemInfo.getProcessInfo');
+      const pids=processInfo.map(process=>process.id).filter(Number.isSafeInteger).join(',');
+      const workingSet=execFileSync('powershell.exe',['-NoProfile','-Command',
+        '(Get-Process -Id '+pids+' -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum'],{encoding:'utf8'}).trim();
+      console.log(JSON.stringify({...timing,browserWorkingSetSumMiB:Number(workingSet)/1048576}));
+      assert.deepEqual(errors,[]);return;
+    }
     await fs.mkdir(path.join(root,'bin'),{recursive:true});
     await page.screenshot({path:path.join(root,'bin/workspace-ui.png')});
     const sideHandle=page.getByRole('separator',{name:'Largura dos canais'});
@@ -161,13 +175,21 @@ const server = http.createServer(async (req, res) => {
     await page.setViewportSize({width:1440,height:900});
     const messages=Array.from({length:64},(_,i)=>({
       id:'00000000-0000-4000-8000-'+String(64-i).padStart(12,'0'),
-      channel_id:'general',user_id:'fixture-user',created_at:'2026-12-01T00:00:00+00:00',
+      channel_id:'general',user_id:'fixture-user',created_at:'2026-12-01T12:00:00+00:00',
       content:'Mensagem de histórico '+(64-i),pinned:i===63
     }));
     let historyRequests=0;
     await page.route('**/rest/v1/messages?*',async route=>{
       const params=new URL(route.request().url()).searchParams;
       assert.equal(params.get('channel_id'),'eq.general');
+      if(params.get('pinned')){
+        assert.equal(params.get('pinned'),'eq.true');
+        assert.equal(params.get('user_id'),'eq.fixture-user');
+        assert.equal(params.get('content'),'ilike.%histórico%');
+        assert.equal(params.getAll('created_at').length,2);
+        await route.fulfill({json:[messages.at(-1),{...messages.at(-1),id:'00000000-0000-4000-8000-000000000000',content:'Fixada fora do histórico carregado'}]});
+        return;
+      }
       historyRequests++;
       if(historyRequests===2){
         assert.equal(params.get('order'),'created_at.desc,id.desc');
@@ -176,7 +198,7 @@ const server = http.createServer(async (req, res) => {
       await route.fulfill({json:historyRequests===1?messages.slice(0,60):messages.slice(60)});
     });
     await page.evaluate(()=>{
-      sb.channel=()=>({on(){return this},subscribe(){return this}});
+      sb.channel=()=>({on(){return this},subscribe(){return this},async unsubscribe(){return 'ok'}});
       parkVoice();ch=chs[0];names[me.id]=prof.username;drawChs();document.querySelector('#title').textContent='geral';return textView(ch);
     });
     assert.equal(await page.locator('#msgs .msg').count(),60);
@@ -194,11 +216,21 @@ const server = http.createServer(async (req, res) => {
     assert.ok(anchorDelta<=8,'Reading anchor shifted by '+anchorDelta+'px');
     console.log('History fixture: 60 initial + 4 on demand in '+Math.round(performance.now()-historyStarted)+'ms; anchor shift '+anchorDelta+'px');
     assert.equal(historyRequests,2);
-    await page.getByRole('button',{name:'Buscar mensagens carregadas'}).click();
-    await page.getByRole('checkbox',{name:'Apenas fixadas'}).check();
-    const pinnedResult=page.getByRole('button',{name:'Mensagem de histórico 1',exact:true});
-    assert.equal(await pinnedResult.count(),1);
-    await pinnedResult.click();
+    if(baseline){
+      await page.getByRole('button',{name:'Buscar mensagens carregadas'}).click();
+      await page.getByRole('checkbox',{name:'Apenas fixadas'}).check();
+      await page.getByRole('button',{name:'Mensagem de histórico 1',exact:true}).click();
+    }else{
+      await page.getByRole('button',{name:'Buscar no histórico do canal'}).click();
+      await page.getByRole('checkbox',{name:'Apenas fixadas'}).check();
+      await page.getByRole('combobox',{name:'Autor',exact:true}).selectOption('fixture-user');
+      await page.getByLabel('Data da mensagem').fill('2026-12-01');
+      await page.getByLabel('Texto da mensagem').fill('histórico');
+      await page.getByRole('button',{name:'Buscar',exact:true}).click();
+      await page.getByText('Fixada fora do histórico carregado',{exact:true}).waitFor();
+      if(capture)await page.screenshot({path:screenshotPath('roda-search')});
+      await page.getByRole('button',{name:'Ir à mensagem',exact:true}).click();
+    }
     assert.equal(await page.evaluate(()=>document.activeElement.id),'m00000000-0000-4000-8000-000000000001');
     await page.evaluate(()=>{userSettings.appearance.theme='amoled';applySettings()});
     assert.equal(await page.locator('body').evaluate(body=>getComputedStyle(body).backgroundColor),'rgb(0, 0, 0)');
@@ -216,6 +248,40 @@ const server = http.createServer(async (req, res) => {
       await page.keyboard.press('Escape');
       assert.equal(await trigger.evaluate(button=>button===document.activeElement),true);
     }
+    await page.setViewportSize({width:1440,height:900});
+    const peerId='11111111-1111-4111-8111-111111111111';
+    const dms=messages.map(message=>({...message,sender_id:peerId,recipient_id:'fixture-user'}));
+    let polls=0;
+    await page.route('**/rest/v1/direct_messages?*',async route=>{
+      const params=new URL(route.request().url()).searchParams;
+      const predicates=params.getAll('or');
+      assert.match(predicates[0],/recipient_id\.eq\.fixture-user/);
+      assert.ok(predicates[0].includes(peerId));
+      if(predicates.length>1){
+        assert.match(predicates[1],/id\.lt\.00000000-0000-4000-8000-000000000005/);
+        await route.fulfill({json:dms.slice(60)});return;
+      }
+      polls++;
+      const latest={...dms[0],id:'00000000-0000-4000-8000-000000000065',content:'Mensagem recebida durante a leitura'};
+      await route.fulfill({json:polls===1?dms.slice(0,60):[latest,...dms.slice(0,59)]});
+    });
+    await page.evaluate(id=>openDM({id,username:'Colega de teste',tag_number:2}),peerId);
+    await page.getByText('Mensagem de histórico 64',{exact:true}).waitFor();
+    assert.equal(await page.locator('#msgs .msg').count(),60);
+    await page.locator('#msgs').evaluate(box=>{box.scrollTop=0;window.dmAnchor=box.firstElementChild});
+    if(!baseline){
+      await page.getByRole('button',{name:'Carregar mensagens anteriores'}).click();
+      await page.getByText('Início do histórico',{exact:true}).waitFor();
+      assert.equal(await page.locator('#msgs .msg').count(),64);
+      await page.getByText('Mensagem recebida durante a leitura',{exact:true}).waitFor({state:'attached',timeout:8000});
+      assert.equal(await page.locator('#msgs .msg').count(),65);
+      assert.equal(await page.evaluate(()=>window.dmAnchor.isConnected),true);
+    }
+    if(capture)await page.screenshot({path:screenshotPath('roda-dm'),animations:'disabled'});
+    await page.setViewportSize({width:390,height:844});
+    assert.equal(await page.locator('#comp').isVisible(),true);
+    assert.ok(await page.evaluate(()=>document.querySelector('#comp').getBoundingClientRect().bottom<=document.querySelector('#voice-dock').getBoundingClientRect().top));
+    if(capture)await page.screenshot({path:screenshotPath('roda-dm-mobile'),animations:'disabled'});
     assert.deepEqual(errors,[]);
     console.log('PASS: isolated workspace fixture, settings and responsive layout; no real authentication/media tested');
   } finally {await browser.close();server.close();}

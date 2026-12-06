@@ -453,7 +453,7 @@ async function textView(c){
   const historyButton=el('button',{textContent:'Carregar mensagens anteriores'});
   const historyStatus=el('span',{className:'muted',role:'status'});
   const history=el('div',{className:'chat-history',hidden:true},historyButton,historyStatus);
-  const searchButton=el('button',{className:'icon-button',title:'Buscar mensagens carregadas',ariaLabel:'Buscar mensagens carregadas',onclick:()=>openChannelMessageSearch(messages,box)},Icon('search',18));
+  const searchButton=el('button',{className:'icon-button',title:'Buscar no histórico do canal',ariaLabel:'Buscar no histórico do canal',onclick:()=>openChannelMessageSearch(c,box)},Icon('search',18));
   const chatTools=el('div',{className:'chat-tools'},history,searchButton);
   const loading=el('div',{className:'loading-stack',role:'status',ariaLabel:'Carregando mensagens'},...Skeleton('message',5)),box=el('div',{id:'msgs'},el('div',{className:'chat-welcome'},el('span',{className:'welcome-symbol',textContent:'#'}),el('h2',{textContent:'Boas-vindas a #'+c.name+'!'}),el('p',{textContent:'Este é o começo da conversa neste canal.'})),loading),jump=el('button',{className:'unread-jump',textContent:'Ir para não lidas',hidden:true}),inp=el('input',{placeholder:'Mensagem em #'+c.name,maxLength:2000});
   restoreDraft(inp,'channel:'+c.id);
@@ -480,9 +480,7 @@ async function textView(c){
    historyButton.disabled=true;
    historyStatus.textContent='Carregando…';
    try{
-    const {id,created_at:timestamp}=cursor;
-    if(!/^[0-9a-f-]{36}$/i.test(id)||!/^\d{4}-\d{2}-\d{2}T[\d:.+-]+Z?$/.test(timestamp))throw new Error('Invalid history cursor');
-    const {data:older,error}=await historyQuery().or('created_at.lt.'+timestamp+',and(created_at.eq.'+timestamp+',id.lt.'+id+')');
+    const {data:older,error}=await olderMessageQuery(historyQuery(),cursor);
     if(error)throw error;
     if(!box.isConnected||ch!==c)return;
     const boxTop=box.getBoundingClientRect().top;
@@ -507,29 +505,71 @@ async function textView(c){
    }
   if(p.eventType==='UPDATE'&&messages.has(p.new.id)){messages.set(p.new.id,p.new);document.getElementById('m'+p.new.id)?.replaceWith(msgNode(p.new,ctx))}
   if(p.eventType==='DELETE'){messages.delete(p.old.id);document.getElementById('m'+p.old.id)?.remove()}}).subscribe(s=>{if(s==='CHANNEL_ERROR'||s==='TIMED_OUT')note('Reconectando o chat…')})}
-function openChannelMessageSearch(messages,box){
- const dialog=el('dialog',{className:'quick-navigation',ariaLabel:'Buscar no canal'});
- const input=el('input',{type:'search',placeholder:'Texto nas mensagens carregadas',ariaLabel:'Texto da mensagem'});
+function openChannelMessageSearch(channel,box){
+ const dialog=el('dialog',{className:'quick-navigation channel-search-dialog',ariaLabel:'Buscar no canal'});
+ const form=el('form');
+ const input=el('input',{type:'search',placeholder:'Texto da mensagem',ariaLabel:'Texto da mensagem',maxLength:100});
+ const author=el('select',{ariaLabel:'Autor'},el('option',{value:'',textContent:'Todos os autores'}),
+  ...mem.map(member=>el('option',{value:member.user_id,textContent:member.profiles?.username||names[member.user_id]||'Membro'})));
+ const date=el('input',{type:'date',ariaLabel:'Data da mensagem'});
  const pinned=el('input',{type:'checkbox'});
+ const submit=el('button',{type:'submit',className:'pri',textContent:'Buscar'});
+ const more=el('button',{type:'button',hidden:true,textContent:'Mais resultados'});
  const results=el('div',{className:'chat-search-results'});
  const status=el('p',{className:'muted',role:'status'});
- const render=()=>{
-  const query=input.value.trim().toLocaleLowerCase('pt-BR');
-  const matched=[...messages.values()].filter(message=>(!pinned.checked||message.pinned)&&
-   (message.content||'').toLocaleLowerCase('pt-BR').includes(query));
-  status.textContent=matched.length?Math.min(30,matched.length)+' de '+matched.length+' resultados':'Nenhum resultado nas mensagens carregadas.';
-  results.replaceChildren(...matched.sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)).slice(0,30).map(message=>
-   el('button',{textContent:message.content.slice(0,160),onclick:()=>{
-    dialog.close();
+ const pageSize=30,account=me.id;
+ let filters,cursor,request;
+ const run=async(reset)=>{
+  request?.abort();
+  const controller=new AbortController();request=controller;
+  if(reset){
+   filters={term:input.value.trim(),author:author.value,date:date.value,pinned:pinned.checked};
+   cursor=null;results.replaceChildren();more.hidden=true;
+  }
+  if(!Object.values(filters).some(Boolean)){status.textContent='Use pelo menos um filtro para buscar neste canal.';return}
+  if(filters.term.includes('*')){status.textContent='Remova o caractere * para buscar por texto literal.';return}
+  submit.disabled=more.disabled=true;status.textContent='Buscando…';
+  try{
+   let query=sb.from('messages').select('id,user_id,content,created_at,pinned').eq('channel_id',channel.id)
+    .order('created_at',{ascending:false}).order('id',{ascending:false}).limit(pageSize);
+   if(filters.term)query=query.ilike('content','%'+filters.term.replace(/[\\%_]/g,'\\$&')+'%');
+   if(filters.author)query=query.eq('user_id',filters.author);
+   if(filters.date){
+    const start=new Date(filters.date+'T00:00:00'),end=new Date(start);
+    end.setDate(end.getDate()+1);
+    query=query.gte('created_at',start.toISOString()).lt('created_at',end.toISOString());
+   }
+   if(filters.pinned)query=query.eq('pinned',true);
+   if(cursor)query=olderMessageQuery(query,cursor);
+   const {data,error}=await query.abortSignal(controller.signal);
+   if(request!==controller||!dialog.open||!box.isConnected||me?.id!==account)return;
+   if(error)throw error;
+   for(const message of data){
+    const item=el('article',{className:'chat-search-result'},
+     el('small',{textContent:(names[message.user_id]||'Autor')+' · '+new Date(message.created_at).toLocaleString('pt-BR')}),
+     el('p',{textContent:message.content}));
     const row=document.getElementById('m'+message.id);
-    if(row&&box.contains(row)){row.scrollIntoView({block:'center'});row.focus({preventScroll:true})}
-   }})));
+    if(row&&box.contains(row))item.append(el('button',{type:'button',textContent:'Ir à mensagem',onclick:()=>{
+     dialog.close();row.scrollIntoView({block:'center'});row.focus({preventScroll:true});
+    }}));
+    results.append(item);
+   }
+   cursor=data.at(-1);more.hidden=data.length<pageSize;
+   status.textContent=results.childElementCount?results.childElementCount+' resultados exibidos':'Nenhuma mensagem encontrada.';
+  }catch{if(request===controller&&dialog.open)status.textContent='Não foi possível buscar. Tente novamente.'}
+  finally{if(request===controller)submit.disabled=more.disabled=false}
  };
- input.oninput=render;pinned.onchange=render;
- dialog.append(el('div',{className:'quick-heading'},el('strong',{textContent:'Buscar no canal'}),el('button',{textContent:'×',ariaLabel:'Fechar busca',onclick:()=>dialog.close()})),
-  input,el('label',{className:'chat-search-pinned'},pinned,' Apenas fixadas'),status,results);
- dialog.addEventListener('close',()=>dialog.remove(),{once:true});
- document.body.append(dialog);dialog.showModal();input.focus();render();
+ form.onsubmit=event=>{event.preventDefault();run(true)};
+ more.onclick=()=>run(false);
+ form.append(input,el('div',{className:'channel-search-filters'},author,date),
+  el('label',{className:'chat-search-pinned'},pinned,' Apenas fixadas'),submit);
+ dialog.append(el('div',{className:'quick-heading'},el('strong',{textContent:'Buscar em #'+channel.name}),el('button',{textContent:'×',ariaLabel:'Fechar busca',onclick:()=>dialog.close()})),form,status,results,more);
+ dialog.addEventListener('close',()=>{request?.abort();dialog.remove()},{once:true});
+ document.body.append(dialog);dialog.showModal();input.focus();
+}
+function olderMessageQuery(query,{id,created_at:timestamp}){
+ if(!/^[0-9a-f-]{36}$/i.test(id)||!/^\d{4}-\d{2}-\d{2}T[\d:.+-]+Z?$/.test(timestamp))throw new Error('Invalid history cursor');
+ return query.or('created_at.lt.'+timestamp+',and(created_at.eq.'+timestamp+',id.lt.'+id+')');
 }
 // ---------- voz, vídeo e tela (LiveKit) ----------
 let voiceChannel=null,voiceServer=null,voiceStage=null,ownerCallStartedAt=0,ownerUsageLastTick=0,ownerUsageSessionSeconds=0,ownerUsageStoredSeconds=0,ownerUsageLastSave=0,ownerUsageTimer=null;
@@ -1246,21 +1286,97 @@ function showPeerProfile(peer){
 }
 async function openDM(peer){
  if(!peer)return;enterHome('dm');const epoch=socialEpoch;$('#title').textContent='@ '+tagged(peer);
- const box=el('div',{id:'msgs'}),inp=el('input',{placeholder:'Conversar com @'+peer.username,maxLength:2000,ariaLabel:'Mensagem privada'}),status=el('p',{className:'muted',role:'status'}),search=el('input',{className:'dm-search',placeholder:'Buscar '+peer.username,ariaLabel:'Buscar mensagens com '+peer.username}),picker=createAttachmentPicker();let sending=false,lastSignature='',messages=[],scrollRestored=false;
+ const pageSize=60,account=me.id;
+ const box=el('div',{id:'msgs',className:'dm-history'}),inp=el('input',{placeholder:'Conversar com @'+peer.username,maxLength:2000,ariaLabel:'Mensagem privada'});
+ const status=el('p',{className:'muted',role:'status',hidden:true});
+ const search=el('input',{className:'dm-search',placeholder:'Buscar nas mensagens carregadas',ariaLabel:'Buscar nas mensagens carregadas de '+peer.username});
+ const historyStatus=el('span',{className:'muted',role:'status'});
+ const historyButton=el('button',{className:'chat-history-button',textContent:'Carregar mensagens anteriores',hidden:true});
+ const history=el('div',{className:'chat-tools',hidden:true},el('div',{className:'chat-history'},historyButton,historyStatus));
+ const picker=createAttachmentPicker(),rows=new Map();
+ const isCurrent=()=>epoch===socialEpoch&&me?.id===account&&box.isConnected;
+ const query=()=>sb.from('direct_messages').select('*')
+  .or('and(sender_id.eq.'+account+',recipient_id.eq.'+peer.id+'),and(sender_id.eq.'+peer.id+',recipient_id.eq.'+account+')')
+  .order('created_at',{ascending:false}).order('id',{ascending:false}).limit(pageSize);
+ let sending=false,recent=[],older=[],cursor,expanded=false,scrollRestored=false,pollRequest=null;
  restoreDraft(inp,'dm:'+peer.id);
  const renderMessages=()=>{
-  const term=search.value.trim().toLowerCase(),shown=term?messages.filter(m=>(m.content||'').toLowerCase().includes(term)):messages;
-  if(!shown.length){box.replaceChildren(EmptyState('⌕',term?'Nenhuma mensagem encontrada':'Comece a conversa',term?'Tente outra palavra.':'Envie a primeira mensagem para '+peer.username+'.'));return}
-  box.replaceChildren(...shown.map(m=>{
-   const author=m.sender_id===me.id?prof.username:peer.username;
-   return el('div',{className:'msg'},ava(author),el('div',{className:'message-copy'},el('b',{textContent:author}),el('small',{textContent:new Date(m.created_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}),messageBodyNode(m)))
-  }))
+  const term=search.value.trim().toLowerCase(),seen=new Set();
+  const messages=[...older,...recent].filter(message=>{
+   if(seen.has(message.id))return false;
+   seen.add(message.id);return true;
+  });
+  const shown=term?messages.filter(m=>(m.content||'').toLowerCase().includes(term)):messages;
+  const desired=shown.map(message=>{
+   const previous=rows.get(message.id),signature=JSON.stringify(message);
+   if(previous?.signature===signature)return previous.node;
+   const author=message.sender_id===account?prof.username:peer.username;
+   const node=el('div',{className:'msg'},ava(author),el('div',{className:'message-copy'},el('b',{textContent:author}),el('small',{textContent:new Date(message.created_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}),messageBodyNode(message)));
+   rows.set(message.id,{signature,node});return node;
+  });
+  if(!desired.length){box.replaceChildren(EmptyState('⌕',term?'Nenhuma mensagem carregada encontrada':'Comece a conversa',term?'Tente outra palavra ou carregue páginas anteriores.':'Envie a primeira mensagem para '+peer.username+'.'))}
+  else {
+   const keep=new Set(desired);
+   for(const node of [...box.children])if(!keep.has(node))node.remove();
+   let current=box.firstElementChild;
+   for(const node of desired){
+    if(node===current)current=current.nextElementSibling;
+    else box.insertBefore(node,current);
+   }
+  }
+  for(const id of rows.keys())if(!seen.has(id))rows.delete(id);
  };
- const refresh=async()=>{if(epoch!==socialEpoch||document.hidden)return;const{data,error}=await sb.from('direct_messages').select('*').or('and(sender_id.eq.'+me.id+',recipient_id.eq.'+peer.id+'),and(sender_id.eq.'+peer.id+',recipient_id.eq.'+me.id+')').order('created_at',{ascending:false}).limit(60);if(epoch!==socialEpoch)return;if(error){status.textContent='Mensagens privadas indisponíveis. Verifique a atualização do banco e a conexão.';return}status.textContent='';const ordered=(data||[]).reverse(),sig=JSON.stringify(ordered);if(sig!==lastSignature){const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<90;lastSignature=sig;messages=ordered;renderMessages();if(!scrollRestored){scrollRestored=true;if(!restoreConversationScroll(box,'dm:'+peer.id))box.scrollTop=box.scrollHeight}else if(nearBottom)box.scrollTop=box.scrollHeight}};
- const send=async()=>{const text=inp.value.trim(),file=picker.state.file;if((!text&&!file)||sending)return;sending=true;button.disabled=true;let upload=null;try{if(file){status.textContent='Enviando '+file.name+'…';upload=await uploadMessageFile(file)}const content=text||('📎 '+file.name),{error}=await sb.from('direct_messages').insert({sender_id:me.id,recipient_id:peer.id,content,...upload});if(error)throw error;if(epoch!==socialEpoch)return;inp.value='';picker.clear();clearDraft('dm:'+peer.id);status.textContent='';await refresh();box.scrollTop=box.scrollHeight}catch(e){await removeUploadedFile(upload?.attachment_path);status.textContent='Mensagem ou arquivo não enviado. A amizade precisa estar aceita; o conteúdo foi mantido.'}finally{sending=false;button.disabled=false}};
+ const refresh=()=>{
+  if(!isCurrent()||document.hidden)return;
+  if(pollRequest)return pollRequest;
+  pollRequest=(async()=>{
+   const {data,error}=await query();
+   if(!isCurrent())return;
+   status.hidden=!error;
+   if(error){status.textContent='Mensagens privadas indisponíveis. Tente novamente em instantes.';return}
+   const incoming=data.slice().reverse();
+   if(JSON.stringify(incoming)===JSON.stringify(recent)&&scrollRestored)return;
+   if(expanded){
+    const oldest=incoming[0],ids=new Set(incoming.map(message=>message.id));
+    // Keep loaded messages outside the latest page. Rows missing inside that page were removed.
+    const retained=new Map();
+    if(data.length===pageSize)for(const message of [...older,...recent]){
+     if(!ids.has(message.id)&&(message.created_at<oldest.created_at||(message.created_at===oldest.created_at&&message.id<oldest.id)))retained.set(message.id,message);
+    }
+    older=[...retained.values()];
+   }else{
+    cursor=data.at(-1);history.hidden=data.length<pageSize;historyButton.hidden=history.hidden;
+   }
+   const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<90;
+   recent=incoming;renderMessages();
+   if(!scrollRestored){scrollRestored=true;if(!restoreConversationScroll(box,'dm:'+peer.id))box.scrollTop=box.scrollHeight}
+   else if(nearBottom)box.scrollTop=box.scrollHeight;
+  })().finally(()=>{pollRequest=null});
+  return pollRequest;
+ };
+ historyButton.onclick=async()=>{
+  if(!cursor||historyButton.disabled)return;
+  historyButton.disabled=true;expanded=true;historyStatus.textContent='Carregando…';
+  try{
+   const {data,error}=await olderMessageQuery(query(),cursor);
+   if(!isCurrent())return;
+   if(error)throw error;
+   const boxTop=box.getBoundingClientRect().top;
+   const anchor=[...box.children].find(node=>node.getBoundingClientRect().bottom>boxTop);
+   const before=anchor?.getBoundingClientRect().top-boxTop;
+   const loaded=new Set([...older,...recent].map(message=>message.id));
+   older=[...data.slice().reverse().filter(message=>!loaded.has(message.id)),...older];
+   cursor=data.at(-1);historyButton.hidden=data.length<pageSize;
+   historyStatus.textContent=historyButton.hidden?'Início do histórico':'Página anterior carregada';
+   renderMessages();
+   if(anchor?.isConnected)box.scrollTop+=anchor.getBoundingClientRect().top-box.getBoundingClientRect().top-before;
+  }catch{historyStatus.textContent='Não foi possível carregar. Tente novamente.'}
+  finally{historyButton.disabled=false}
+ };
+ const send=async()=>{const text=inp.value.trim(),file=picker.state.file;if((!text&&!file)||sending)return;sending=true;button.disabled=true;let upload=null;try{if(file){status.hidden=false;status.textContent='Enviando '+file.name+'…';upload=await uploadMessageFile(file)}const content=text||('📎 '+file.name),{error}=await sb.from('direct_messages').insert({sender_id:me.id,recipient_id:peer.id,content,...upload});if(error)throw error;if(epoch!==socialEpoch)return;inp.value='';picker.clear();clearDraft('dm:'+peer.id);status.hidden=true;await refresh()?.catch(()=>{});box.scrollTop=box.scrollHeight}catch(e){await removeUploadedFile(upload?.attachment_path);status.hidden=false;status.textContent='Mensagem ou arquivo não enviado. A amizade precisa estar aceita; o conteúdo foi mantido.'}finally{sending=false;button.disabled=false}};
  const button=el('button',{className:'pri',textContent:'Enviar',onclick:send}),pinned=pinnedDmIds().includes(peer.id),pinButton=el('button',{className:'dm-icon-action'+(pinned?' on':''),textContent:pinned?'★':'☆',title:pinned?'Desafixar conversa':'Fixar conversa',ariaLabel:pinned?'Desafixar conversa':'Fixar conversa',onclick:()=>{const on=togglePinnedDm(peer);pinButton.textContent=on?'★':'☆';pinButton.classList.toggle('on',on);pinButton.title=on?'Desafixar conversa':'Fixar conversa';pinButton.setAttribute('aria-label',pinButton.title)}});search.oninput=renderMessages;inp.onkeydown=e=>{if(e.key==='Enter')send()};
  const actions=el('div',{className:'dm-actions'},el('button',{className:'dm-icon-action',title:'Iniciar chamada de voz',ariaLabel:'Iniciar chamada de voz',onclick:()=>openPrivateCall(peer)},Icon('phone',19)),el('button',{className:'dm-icon-action',title:'Iniciar chamada com câmera',ariaLabel:'Iniciar chamada com câmera',onclick:()=>openPrivateCall(peer,{startVideo:true})},Icon('video',19)),pinButton,el('button',{className:'dm-icon-action',title:'Adicionar amigo',ariaLabel:'Adicionar amigo',onclick:()=>requestFriendFromDm(peer)},Icon('users',19)),el('button',{className:'dm-icon-action',title:'Abrir perfil',ariaLabel:'Abrir perfil',onclick:()=>showPeerProfile(peer)},Icon('profile',19)),search);
- $('#view').replaceChildren(el('div',{className:'dm-head'},el('div',{className:'dm-peer'},avatarFor(peer.username||'?',32),el('strong',{className:'truncate',textContent:tagged(peer),title:tagged(peer)})),actions),status,box,el('div',{id:'comp'},picker.chip,picker.input,picker.button,inp,button));
+ $('#view').replaceChildren(el('div',{className:'dm-head'},el('div',{className:'dm-peer'},avatarFor(peer.username||'?',32),el('strong',{className:'truncate',textContent:tagged(peer),title:tagged(peer)})),actions),status,history,box,el('div',{id:'comp'},picker.chip,picker.input,picker.button,inp,button));
  const poll=async()=>{try{await refresh()}finally{if(epoch===socialEpoch)socialTimer=setTimeout(poll,5000)}};poll();
 }
 function scheduleDraw(){if(renderFrame)return;renderFrame=requestAnimationFrame(()=>{renderFrame=0;draw()})}

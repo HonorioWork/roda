@@ -347,10 +347,17 @@ input:disabled,select:disabled,textarea:disabled{opacity:.6;cursor:not-allowed}
 .chat-history{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-right:auto}
 .chat-history-button{min-height:36px;font-size:var(--font-sm)}
 .chat-tools+#msgs{overflow-anchor:none}
+.dm-history{overflow-anchor:none}
 .chat-search-pinned{display:flex;align-items:center;gap:6px;margin-top:10px}
 .chat-search-pinned input{width:auto}
 .chat-search-results{display:grid;gap:4px;max-height:42dvh;overflow:auto}
 .chat-search-results button{text-align:left;overflow-wrap:anywhere}
+.channel-search-dialog form{display:grid;gap:8px}
+.channel-search-filters{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.channel-search-filters>*{min-width:0}
+.chat-search-result{padding:10px;border-bottom:1px solid var(--ln);overflow-wrap:anywhere}
+.chat-search-result small{color:var(--mut)}
+.chat-search-result p{white-space:pre-wrap;margin:4px 0}
 @media(max-width:767px){
  .voice-dock{position:static;width:auto;margin:0;padding:6px 10px;border-radius:0;border-inline:0;box-shadow:none;flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px}
  .voice-dock>p,.voice-dock>small{display:none}
