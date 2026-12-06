@@ -416,6 +416,53 @@ const server = http.createServer(async (req, res) => {
     if(!baseline){
       await page.evaluate(()=>{stopSocial();window.fixtureDM.hooks[0].handler({new:{sender_id:'11111111-1111-4111-8111-111111111111',recipient_id:me.id}})});
       assert.equal(await page.evaluate(()=>window.fixtureDM.removed),true);
+      await page.setViewportSize({width:1440,height:900});
+      const catA='fixture-category-a',catB='fixture-category-b';
+      await page.route('**/rest/v1/channels?*',async route=>{
+        const params=new URL(route.request().url()).searchParams;
+        if(route.request().method()==='PATCH'){
+          assert.equal(params.get('server_id'),'eq.fixture-server');
+          assert.equal(params.get('id'),'eq.geral-movel');
+          const categoryId=route.request().postDataJSON().category_id;
+          assert.ok([catA,catB].includes(categoryId));
+          await route.fulfill({json:{id:'geral-movel',category_id:categoryId}});return;
+        }
+        if(params.get('select')?.includes('category_probe')){
+          await route.fulfill({status:400,json:{code:'42703',message:'column category_id does not exist'}});return;
+        }
+        await route.fulfill({json:[{id:'geral-movel',name:'móvel',kind:'text'}]});
+      });
+      await page.route('**/rest/v1/categories?*',route=>route.fulfill({json:[]}));
+      await page.route('**/rest/v1/rpc/reorder_roda_categories',async route=>{
+        assert.deepEqual(route.request().postDataJSON(),{target_server:'fixture-server',ordered_ids:[catB,catA]});
+        await route.fulfill({json:null});
+      });
+      assert.equal(await page.evaluate(async()=>{const result=await loadChannelStructure(srv.id);return !result.ready&&result.channels.data[0].id==='geral-movel'}),true);
+      await page.evaluate(([a,b])=>{
+        viewMode='server';categoriesReady=true;
+        serverCategories=[{id:a,name:'Projetos',position:0},{id:b,name:'Equipe',position:1}];
+        mem[0].role='admin';
+        chs.push({id:'geral-movel',name:'móvel',kind:'text',category_id:a});
+        drawChs();
+      },[catA,catB]);
+      const projects=page.getByRole('region',{name:'Projetos'});
+      const team=page.getByRole('region',{name:'Equipe'});
+      await projects.getByRole('button',{name:'Projetos',exact:true}).click();
+      assert.equal(await projects.getByRole('button',{name:'# móvel',exact:true}).isVisible(),false);
+      await projects.getByRole('button',{name:'Projetos',exact:true}).click();
+      await projects.getByRole('button',{name:'Mover móvel',exact:true}).click();
+      await page.locator('#modal select').selectOption(catB);
+      await page.locator('#modal').getByRole('button',{name:'Mover',exact:true}).click();
+      await team.getByRole('button',{name:'# móvel',exact:true}).waitFor();
+      await team.getByRole('button',{name:'# móvel',exact:true}).dragTo(projects.getByRole('button',{name:'Projetos',exact:true}));
+      await projects.getByRole('button',{name:'# móvel',exact:true}).waitFor();
+      await team.getByRole('button',{name:'Subir Equipe'}).click();
+      await page.waitForFunction(()=>serverCategories[0]?.name==='Equipe');
+      assert.equal(await page.locator('.channel-category').nth(1).getAttribute('aria-label'),'Equipe');
+      if(capture){
+        await page.evaluate(()=>{ch=chs.find(item=>item.id==='general');drawChs();drawMem();$('#title').textContent=ch.name;return textView(ch)});
+        await page.screenshot({path:screenshotPath('roda-channel-categories'),animations:'disabled'});
+      }
     }
     assert.deepEqual(errors,[]);
     console.log('PASS: isolated workspace fixture, settings and responsive layout; no real authentication/media tested');

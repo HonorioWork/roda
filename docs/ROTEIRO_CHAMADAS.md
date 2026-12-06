@@ -10,4 +10,6 @@ Use a mesma versão de teste nos dois aparelhos, com contas diferentes que já s
 
 Se houver conexão limitada, repita o passo 2 com 480p e 15 FPS selecionados antes de iniciar a transmissão. Anote se imagem e áudio ficaram estáveis. O seletor de captura, a resolução efetiva e as opções de áudio dependem da plataforma.
 
+No computador, escolha a tecla V, B ou T em **Voz e vídeo**. Com o microfone já preparado na chamada, ative **Aperte para falar**. B deve ouvir A apenas enquanto a tecla estiver pressionada. Teste soltar a tecla, alternar de janela com a tecla pressionada, digitar uma mensagem e sair da chamada durante uma tentativa de fala. Ao voltar à janela, a transmissão só deve começar com uma nova pressão deliberada.
+
 Anote a versão do RODA, sistema e navegador de cada aparelho, o número do passo e o que cada conta viu ou ouviu. Marque cada passo como **passou**, **falhou** ou **indisponível na plataforma**. Evite incluir senhas, telas privadas ou tokens nas capturas.
