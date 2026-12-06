@@ -5,7 +5,7 @@ function restoreConversationScroll(box,conversation){
  const previous=conversationScrollPositions.get(key);
  if(previous)box.scrollTop=previous.bottom?box.scrollHeight:previous.top;
  const save=()=>{
-  if(!box.isConnected)return;
+  if(!box.isConnected||box.dataset?.historyPreview)return;
   conversationScrollPositions.delete(key);
   conversationScrollPositions.set(key,{top:box.scrollTop,bottom:box.scrollHeight-box.clientHeight-box.scrollTop<70});
   while(conversationScrollPositions.size>50)conversationScrollPositions.delete(conversationScrollPositions.keys().next().value);

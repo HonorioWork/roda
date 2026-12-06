@@ -538,7 +538,7 @@ function openChannelMessageSearch(channel,box){
 function directMessagesBetween(query,account,peer){
  return query.or('and(sender_id.eq.'+account+',recipient_id.eq.'+peer+'),and(sender_id.eq.'+peer+',recipient_id.eq.'+account+')');
 }
-function openMessageSearch({box,title,label,supportsPins=false,authorField,authors,query:baseQuery}){
+function openMessageSearch({box,title,label,supportsPins=false,authorField,authors,query:baseQuery,onJump}){
  const dialog=el('dialog',{className:'quick-navigation channel-search-dialog',ariaLabel:label});
  const form=el('form');
  const input=el('input',{type:'search',placeholder:'Texto da mensagem',ariaLabel:'Texto da mensagem',maxLength:100});
@@ -583,10 +583,20 @@ function openMessageSearch({box,title,label,supportsPins=false,authorField,autho
      el('small',{textContent:(authorNames.get(message[authorField])||names[message[authorField]]||'Autor')+' · '+new Date(message.created_at).toLocaleString('pt-BR')}),
      el('p',{textContent:message.content}));
     const findRow=()=>document.getElementById('m'+message.id);
-    if(box.contains(findRow()))item.append(el('button',{type:'button',textContent:'Ir à mensagem',onclick:()=>{
-     const row=findRow();if(!box.contains(row))return;
-     dialog.close();row.scrollIntoView({block:'center'});row.focus({preventScroll:true});
-    }}));
+    if(onJump||box.contains(findRow())){
+     const jump=el('button',{type:'button',textContent:'Ir à mensagem'});
+     jump.onclick=async()=>{
+      jump.disabled=true;
+      try{
+       if(!box.contains(findRow())&&onJump)await onJump(message,()=>dialog.open);
+       const row=findRow();if(!dialog.open)return;
+       if(!box.contains(row))throw new Error('Mensagem indisponível');
+       dialog.close();row.scrollIntoView({block:'center'});row.focus({preventScroll:true});
+      }catch{if(dialog.open)status.textContent='Não foi possível abrir esta mensagem.'}
+      finally{jump.disabled=false}
+     };
+     item.append(jump);
+    }
     results.append(item);
    }
    cursor=data.at(-1);more.hidden=data.length<pageSize;
@@ -603,9 +613,9 @@ function openMessageSearch({box,title,label,supportsPins=false,authorField,autho
  dialog.addEventListener('close',()=>{request?.abort();dialog.remove()},{once:true});
  document.body.append(dialog);dialog.showModal();input.focus();
 }
-function olderMessageQuery(query,{id,created_at:timestamp}){
+function olderMessageQuery(query,{id,created_at:timestamp},includeCursor=false){
  if(!/^[0-9a-f-]{36}$/i.test(id)||!/^\d{4}-\d{2}-\d{2}T[\d:.+-]+Z?$/.test(timestamp))throw new Error('Invalid history cursor');
- return query.or('created_at.lt.'+timestamp+',and(created_at.eq.'+timestamp+',id.lt.'+id+')');
+ return query.or('created_at.lt.'+timestamp+',and(created_at.eq.'+timestamp+',id.'+(includeCursor?'lte':'lt')+'.'+id+')');
 }
 // ---------- voz, vídeo e tela (LiveKit) ----------
 let voiceChannel=null,voiceServer=null,voiceStage=null,ownerCallStartedAt=0,ownerUsageLastTick=0,ownerUsageSessionSeconds=0,ownerUsageStoredSeconds=0,ownerUsageLastSave=0,ownerUsageTimer=null;
@@ -619,14 +629,22 @@ function saveOwnerServerUsage(){if(!ownerServerTimerEnabled())return;try{localSt
 function tickOwnerServerTimer(forceSave=false){if(!ownerServerTimerEnabled()||!ownerUsageLastTick)return;const now=Date.now(),participants=Math.max(1,room?room.remoteParticipants.size+1:1),elapsed=Math.max(0,(now-ownerUsageLastTick)/1000);ownerUsageSessionSeconds+=elapsed*participants;ownerUsageLastTick=now;if(forceSave||now-ownerUsageLastSave>=15000)saveOwnerServerUsage();const time=document.getElementById('owner-call-time'),usage=document.getElementById('owner-server-usage');if(time)time.textContent='Sua chamada: '+formatCallTime(now-ownerCallStartedAt);if(usage){const month=ownerUsageStoredSeconds+ownerUsageSessionSeconds,remaining=Math.max(0,5000-month/60);usage.textContent='Estimativa local: '+formatParticipantMinutes(month)+' min-part. usados • '+remaining.toLocaleString('pt-BR',{maximumFractionDigits:1})+' restantes'}}
 function startOwnerServerTimer(){clearInterval(ownerUsageTimer);if(!ownerServerTimerEnabled())return;ownerCallStartedAt=ownerUsageLastTick=ownerUsageLastSave=Date.now();ownerUsageSessionSeconds=0;try{ownerUsageStoredSeconds=Math.max(0,Number(localStorage.getItem(ownerUsageKey()))||0)}catch{ownerUsageStoredSeconds=0}ownerUsageTimer=setInterval(tickOwnerServerTimer,1000);tickOwnerServerTimer()}
 function stopOwnerServerTimer(){if(ownerUsageLastTick)tickOwnerServerTimer(true);clearInterval(ownerUsageTimer);ownerUsageTimer=null;ownerCallStartedAt=ownerUsageLastTick=ownerUsageSessionSeconds=ownerUsageStoredSeconds=ownerUsageLastSave=0}
+function updateCallQuality(){
+ const label=document.querySelector('#call-quality');if(!label)return;
+ const quality=room?.localParticipant.connectionQuality;
+ const descriptions={excellent:'Excelente',good:'Boa',poor:'Instável',lost:'Conexão perdida'};
+ const text=Object.hasOwn(descriptions,quality)?descriptions[quality]:'Aguardando medição';
+ label.textContent='Conexão de voz: '+text;
+ label.dataset.quality=quality||'unknown';
+}
 function updateVoiceDock(){let dock=document.getElementById('voice-dock');if(!dock){dock=el('aside',{id:'voice-dock',className:'voice-dock',ariaLabel:'Sua chamada ativa',role:'status',ariaLive:'polite'});$('#view').after(dock)}dock.hidden=!voiceChannel;if(!voiceChannel){dock.dataset.signature='';return}const currentChannel=voiceChannel,currentServer=voiceServer,participantCount=room?room.remoteParticipants.size+1:0;
  const signature=[joining,currentChannel.id,currentChannel.name,currentChannel.private,room?.localParticipant.isMicrophoneEnabled,room?.localParticipant.isCameraEnabled,room?.canPlaybackAudio,participantCount].join('|');if(dock.dataset.signature===signature)return;dock.dataset.signature=signature;
- dock.replaceChildren(el('strong',{textContent:joining?'Conectando à voz…':'Voz conectada'}),el('p',{textContent:currentChannel.name+' / '+(currentServer?.name||'')}),el('small',{textContent:participantCount?participantCount+' na chamada':'Preparando chamada'}),...(ownerServerTimerEnabled()?[el('div',{className:'owner-server-timer',title:'Estimativa calculada neste aparelho. Confira o painel do LiveKit para o consumo oficial.'},el('small',{id:'owner-call-time',textContent:ownerCallStartedAt?'Sua chamada: '+formatCallTime(Date.now()-ownerCallStartedAt):'Sua chamada: preparando…'}),el('small',{id:'owner-server-usage',textContent:'Estimativa local do limite mensal de 5.000 min-part.'}))]:[]),el('small',{id:'call-ping',textContent:pingMs===null?'Ping: —':'Ping: '+pingMs+' ms',title:'Tempo de ida e volta da conexão de mídia'}),el('div',{className:'voice-dock-actions'},
+ dock.replaceChildren(el('strong',{textContent:joining?'Conectando à voz…':'Voz conectada'}),el('p',{textContent:currentChannel.name+' / '+(currentServer?.name||'')}),el('small',{textContent:participantCount?participantCount+' na chamada':'Preparando chamada'}),...(ownerServerTimerEnabled()?[el('div',{className:'owner-server-timer',title:'Estimativa calculada neste aparelho. Confira o painel do LiveKit para o consumo oficial.'},el('small',{id:'owner-call-time',textContent:ownerCallStartedAt?'Sua chamada: '+formatCallTime(Date.now()-ownerCallStartedAt):'Sua chamada: preparando…'}),el('small',{id:'owner-server-usage',textContent:'Estimativa local do limite mensal de 5.000 min-part.'}))]:[]),el('small',{id:'call-ping',textContent:pingMs===null?'Ping: —':'Ping: '+pingMs+' ms',title:'Tempo de ida e volta da conexão de mídia'}),el('small',{id:'call-quality',className:'call-quality',textContent:'Conexão de voz: aguardando medição'}),el('div',{className:'voice-dock-actions'},
 el('button',{textContent:'Voltar à call',onclick:async()=>{if(currentChannel.private){showPrivateCall(currentChannel.peer,currentChannel.callSignalId);return}if(srv?.id!==currentServer?.id)await pickSrv(currentServer);if(voiceChannel?.id===currentChannel.id)pickCh(currentChannel);shut()}}),
 el('button',{textContent:room?.localParticipant.isMicrophoneEnabled?'🎤':'🔇',title:'Alternar microfone',ariaLabel:'Alternar microfone',disabled:joining,onclick:async()=>{try{const lp=room?.localParticipant;if(lp)await setCallMicrophone(lp,!lp.isMicrophoneEnabled);draw()}catch{toast('Confira a permissão do microfone.')}}}),
 el('button',{title:'Alternar câmera',ariaLabel:'Alternar câmera',ariaPressed:String(!!room?.localParticipant.isCameraEnabled),disabled:joining,onclick:async()=>{const active=room;if(!active)return;try{const lp=active.localParticipant;await lp.setCameraEnabled(!lp.isCameraEnabled,cameraOptions());if(room!==active){await active.disconnect();return}if(lp.isCameraEnabled)await applyCameraFilter(lp);draw()}catch{toast('Confira a permissão da câmera.')}}},Icon('video',17)),
 el('button',{title:'Ativar áudio da chamada',ariaLabel:'Ativar áudio da chamada',disabled:joining,onclick:async()=>{try{if(room)await activateCallAudio(room)}catch{toast('Não foi possível ativar o áudio. Tente novamente.')}}},Icon('volume',17)),
-el('button',{className:'dg',textContent:'Sair',title:'Desconectar chamada',onclick:()=>{leaveVoice();if(ch?.kind==='voice')voiceView(ch);note('Você saiu da sala de voz.')}})));}
+el('button',{className:'dg',textContent:'Sair',title:'Desconectar chamada',onclick:()=>{leaveVoice();if(ch?.kind==='voice')voiceView(ch);note('Você saiu da sala de voz.')}})));updateCallQuality();}
 function voiceView(c){if(voiceChannel?.id===c.id&&voiceStage){$('#view').replaceChildren(voiceStage);draw();return}const head=c.private?el('div',{className:'private-call-head'},avatarFor(c.peer?.username||'?',42),el('div',{},el('strong',{textContent:tagged(c.peer)}),el('span',{textContent:'Chamada privada'})),el('span',{className:'private-call-status',textContent:'● Conectando com segurança'})):null;$('#view').replaceChildren(el('div',{className:'voice-screen'},...(head?[head]:[]),el('div',{id:'tiles'},el('div',{className:'empty',style:'grid-column:1/-1'},el('h2',{textContent:c.private?'Call com '+tagged(c.peer):c.name}),el('p',{textContent:c.private?'Converse por voz, ligue a câmera ou compartilhe sua tela.':'Entre para conversar por voz, vídeo ou tela.',style:'color:var(--mut);margin:0'}),el('button',{className:'pri',textContent:'Preparar entrada',onclick:()=>prejoin(c)}))),el('div',{id:'ctl'})));if(room||joining){const btn=$('#view .pri');if(btn)btn.textContent='Trocar para esta sala'}}
 const mobileCallDevice=()=>!nativeWindows&&(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches);
 const appleMobileDevice=()=>/iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
@@ -778,6 +796,7 @@ async function join(c){
   room=current;const R=L.RoomEvent;
   [R.ParticipantConnected,R.ParticipantDisconnected,R.TrackSubscribed,R.TrackUnsubscribed,R.LocalTrackPublished,R.LocalTrackUnpublished,R.TrackMuted,R.TrackUnmuted].forEach(e=>current.on(e,()=>{if(room===current)scheduleDraw()}));
   current.on(R.ActiveSpeakersChanged,updateSpeaking).on(R.ParticipantConnected,()=>{if(room===current){callTone(true);renderCallPeople()}}).on(R.ParticipantDisconnected,()=>{if(room===current){callTone(false);renderCallPeople()}});
+  if(R.ConnectionQualityChanged)current.on(R.ConnectionQualityChanged,(_,participant)=>{if(room===current&&participant===current.localParticipant)updateCallQuality()});
   current.on(R.Reconnecting,()=>{if(room===current)note('Reconectando…')}).on(R.Reconnected,()=>{if(room===current){mobileCallNeedsReconnect=false;note('Voz conectada')}}).on(R.AudioPlaybackStatusChanged,()=>{if(room===current)draw()}).on(R.Disconnected,()=>{
    if(room!==current)return;if(mobileCallDevice()&&(document.hidden||mobileCallBackgrounded||mobileRecoveryBusy)){mobileCallNeedsReconnect=true;return}leaveVoice();if(ch?.id===c.id){voiceView(c);note('Você saiu da sala de voz.')}
   });
@@ -1161,7 +1180,7 @@ async function notifyChannelMessage(message){
 }
 async function notifyDirectMessage(message){
  if(!me||message.sender_id===me.id||!rememberNotifiedMessage('dm:'+message.id)||!userSettings.notifications.desktop||!userSettings.notifications.messages)return;
- if(!appIsBackgrounded()&&viewMode==='dm'&&ch?.peer?.id===message.sender_id)return;
+ if(!appIsBackgrounded()&&viewMode==='dm'&&openDirectMessagePeer===message.sender_id)return;
  const sender=await profileById(message.sender_id),title='Mensagem de '+(sender?tagged(sender):'um amigo'),body=notificationBody(message);
  pushAppNotification(title,body,'message');showSystemNotification(title,body,'roda-dm-'+message.sender_id)
 }
@@ -1187,7 +1206,44 @@ function avatarFor(name,size){
  }
  return node;
 }
-function stopSocial(){socialEpoch++;renderSocialPresence=()=>{};clearTimeout(socialTimer);socialTimer=null;clearInterval(rosterTimer);rosterTimer=null;if(callRosterRt){sb.removeChannel(callRosterRt);callRosterRt=null}}
+let stopDirectMessageUpdates=null,openDirectMessagePeer=null;
+function stopSocial(){socialEpoch++;stopDirectMessageUpdates?.();stopDirectMessageUpdates=null;openDirectMessagePeer=null;renderSocialPresence=()=>{};clearTimeout(socialTimer);socialTimer=null;clearInterval(rosterTimer);rosterTimer=null;if(callRosterRt){sb.removeChannel(callRosterRt);callRosterRt=null}}
+function watchDirectMessages(account,peer,isCurrent,refresh){
+ const lifecycle=new AbortController();
+ let timer,realtime=false,refreshing=false,pending=false;
+ const schedule=delay=>{
+  if(lifecycle.signal.aborted||!isCurrent())return;
+  if(refreshing){pending=true;return}
+  clearTimeout(timer);
+  timer=setTimeout(check,delay);
+ };
+ async function check(){
+  if(lifecycle.signal.aborted||!isCurrent())return;
+  if(refreshing){pending=true;return}
+  refreshing=true;
+  try{await refresh()}catch{}finally{
+   refreshing=false;
+   const delay=pending?0:realtime?30000:5000;
+   pending=false;schedule(delay);
+  }
+ }
+ const matches=({new:message})=>{
+  if((message?.sender_id===account&&message.recipient_id===peer)||(message?.sender_id===peer&&message.recipient_id===account))schedule(80);
+ };
+ const incoming={event:'INSERT',schema:'public',table:'direct_messages',filter:'recipient_id=eq.'+account};
+ const outgoing={...incoming,filter:'sender_id=eq.'+account};
+ const channel=sb.channel('dm-view-'+account+'-'+peer+'-'+socialEpoch)
+  .on('postgres_changes',incoming,matches).on('postgres_changes',outgoing,matches)
+  .subscribe(state=>{
+   realtime=state==='SUBSCRIBED';
+   schedule(0);
+  });
+ const wake=()=>{if(!document.hidden)schedule(0)};
+ addEventListener('online',wake,{signal:lifecycle.signal});
+ document.addEventListener('visibilitychange',wake,{signal:lifecycle.signal});
+ schedule(0);
+ return ()=>{lifecycle.abort();clearTimeout(timer);sb.removeChannel(channel)};
+}
 function homeSidebar(){
  const pinned=pinnedDmIds(),dmFriends=friendsCache.filter(f=>f.status==='accepted').sort((a,b)=>Number(pinned.includes(b.peer?.id))-Number(pinned.includes(a.peer?.id)));
  $('#chn').replaceChildren(el('button',{className:'conversation-search',onclick:()=>showFriends('all')},Icon('search',16),document.createTextNode('Encontre ou comece uma conversa')),el('button',{className:'row'+(viewMode==='home'?' on':''),onclick:showHome},Icon('users',18),document.createTextNode('Amigos')),el('button',{className:'row',onclick:()=>showFriends('pending')},Icon('messages',18),document.createTextNode('Solicitações de amizade')),el('button',{className:'row',onclick:createSrv},Icon('plus',18),document.createTextNode('Criar servidor')),el('button',{className:'row',onclick:joinSrv},Icon('enter',18),document.createTextNode('Entrar por convite')),el('div',{className:'channel-label dm-label',textContent:'Mensagens diretas'}),
@@ -1324,27 +1380,43 @@ function showPeerProfile(peer){
  d.addEventListener('cancel',event=>{event.preventDefault();close()});document.body.append(d);d.showModal()
 }
 async function openDM(peer){
- if(!peer)return;enterHome('dm');const epoch=socialEpoch;$('#title').textContent='@ '+tagged(peer);
+ if(!peer)return;enterHome('dm');openDirectMessagePeer=peer.id;const epoch=socialEpoch;$('#title').textContent='@ '+tagged(peer);
  const pageSize=60,account=me.id;
  const box=el('div',{id:'msgs',className:'dm-history'}),inp=el('textarea',{rows:1,title:'Enter envia · Shift+Enter quebra a linha',placeholder:'Conversar com @'+peer.username,maxLength:2000,ariaLabel:'Mensagem privada'});
  const status=el('p',{className:'muted',role:'status',hidden:true});
  const search=el('button',{className:'dm-icon-action',title:'Buscar no histórico da conversa',ariaLabel:'Buscar no histórico da conversa',onclick:()=>openMessageSearch({
   box,title:'Buscar com '+peer.username,label:'Buscar na conversa privada',authorField:'sender_id',
   authors:[[account,prof.username],[peer.id,peer.username]],
-  query:()=>directMessagesBetween(sb.from('direct_messages').select('id,sender_id,content,created_at'),account,peer.id)
+  query:()=>directMessagesBetween(sb.from('direct_messages').select('id,sender_id,content,created_at'),account,peer.id),
+  onJump:showHistoricalContext
  })},Icon('search',19));
  const historyStatus=el('span',{className:'muted',role:'status'});
  const historyButton=el('button',{className:'chat-history-button',textContent:'Carregar mensagens anteriores',hidden:true});
  const history=el('div',{className:'chat-tools',hidden:true},el('div',{className:'chat-history'},historyButton,historyStatus));
+ const returnButton=el('button',{textContent:'Voltar à conversa',onclick:()=>{
+  const previous=contextScroll;
+  context=null;contextBar.hidden=true;delete box.dataset.historyPreview;history.hidden=contextHistoryHidden;
+  renderMessages();box.scrollTop=previous;search.focus();
+ }});
+ const contextBar=el('div',{className:'chat-tools',hidden:true},el('span',{className:'muted',textContent:'Trecho do histórico'}),returnButton);
  const picker=createAttachmentPicker(),rows=new Map();
  const isCurrent=()=>epoch===socialEpoch&&me?.id===account&&box.isConnected;
  const query=()=>directMessagesBetween(sb.from('direct_messages').select('*'),account,peer.id)
   .order('created_at',{ascending:false}).order('id',{ascending:false}).limit(pageSize);
  let sending=false,recent=[],older=[],cursor,expanded=false,scrollRestored=false,pollRequest=null;
+ let context=null,contextScroll=0,contextHistoryHidden=true;
  restoreDraft(inp,'dm:'+peer.id);
+ async function showHistoricalContext(message,stillOpen){
+  const {data,error}=await olderMessageQuery(query(),message,true);
+  if(!isCurrent()||!stillOpen())return;
+  if(error||!data.some(row=>row.id===message.id))throw new Error('Mensagem indisponível');
+  if(!context){contextScroll=box.scrollTop;contextHistoryHidden=history.hidden}
+  context=data.slice().reverse();contextBar.hidden=false;history.hidden=true;box.dataset.historyPreview='true';
+  renderMessages();
+ }
  const renderMessages=()=>{
   const seen=new Set();
-  const messages=[...older,...recent].filter(message=>{
+  const messages=(context||[...older,...recent]).filter(message=>{
    if(seen.has(message.id))return false;
    seen.add(message.id);return true;
   });
@@ -1365,7 +1437,8 @@ async function openDM(peer){
     else box.insertBefore(node,current);
    }
   }
-  for(const id of rows.keys())if(!seen.has(id))rows.delete(id);
+  const retainedIds=context?new Set([...seen,...older.map(m=>m.id),...recent.map(m=>m.id)]):seen;
+  for(const id of rows.keys())if(!retainedIds.has(id))rows.delete(id);
  };
  const refresh=()=>{
   if(!isCurrent()||document.hidden)return;
@@ -1386,10 +1459,12 @@ async function openDM(peer){
     }
     older=[...retained.values()];
    }else{
-    cursor=data.at(-1);history.hidden=data.length<pageSize;historyButton.hidden=history.hidden;
+    cursor=data.at(-1);historyButton.hidden=data.length<pageSize;
+    if(context)contextHistoryHidden=historyButton.hidden;
+    else history.hidden=historyButton.hidden;
    }
    const nearBottom=box.scrollHeight-box.scrollTop-box.clientHeight<90;
-   recent=incoming;renderMessages();
+   recent=incoming;if(context)return;renderMessages();
    if(!scrollRestored){scrollRestored=true;if(!restoreConversationScroll(box,'dm:'+peer.id))box.scrollTop=box.scrollHeight}
    else if(nearBottom)box.scrollTop=box.scrollHeight;
   })().finally(()=>{pollRequest=null});
@@ -1417,8 +1492,8 @@ async function openDM(peer){
  const send=async()=>{const text=inp.value.trim(),file=picker.state.file;if((!text&&!file)||sending)return;sending=true;button.disabled=true;let upload=null;try{if(file){status.hidden=false;status.textContent='Enviando '+file.name+'…';upload=await uploadMessageFile(file)}const content=text||('📎 '+file.name),{error}=await sb.from('direct_messages').insert({sender_id:me.id,recipient_id:peer.id,content,...upload});if(error)throw error;if(epoch!==socialEpoch)return;inp.value='';picker.clear();clearDraft('dm:'+peer.id);status.hidden=true;await refresh()?.catch(()=>{});box.scrollTop=box.scrollHeight}catch(e){await removeUploadedFile(upload?.attachment_path);status.hidden=false;status.textContent='Mensagem ou arquivo não enviado. A amizade precisa estar aceita; o conteúdo foi mantido.'}finally{sending=false;button.disabled=false}};
  const button=el('button',{className:'pri',textContent:'Enviar',onclick:send}),pinned=pinnedDmIds().includes(peer.id),pinButton=el('button',{className:'dm-icon-action'+(pinned?' on':''),textContent:pinned?'★':'☆',title:pinned?'Desafixar conversa':'Fixar conversa',ariaLabel:pinned?'Desafixar conversa':'Fixar conversa',onclick:()=>{const on=togglePinnedDm(peer);pinButton.textContent=on?'★':'☆';pinButton.classList.toggle('on',on);pinButton.title=on?'Desafixar conversa':'Fixar conversa';pinButton.setAttribute('aria-label',pinButton.title)}});bindComposer(inp,send);
  const actions=el('div',{className:'dm-actions'},el('button',{className:'dm-icon-action',title:'Iniciar chamada de voz',ariaLabel:'Iniciar chamada de voz',onclick:()=>openPrivateCall(peer)},Icon('phone',19)),el('button',{className:'dm-icon-action',title:'Iniciar chamada com câmera',ariaLabel:'Iniciar chamada com câmera',onclick:()=>openPrivateCall(peer,{startVideo:true})},Icon('video',19)),pinButton,el('button',{className:'dm-icon-action',title:'Adicionar amigo',ariaLabel:'Adicionar amigo',onclick:()=>requestFriendFromDm(peer)},Icon('users',19)),el('button',{className:'dm-icon-action',title:'Abrir perfil',ariaLabel:'Abrir perfil',onclick:()=>showPeerProfile(peer)},Icon('profile',19)),search);
- $('#view').replaceChildren(el('div',{className:'dm-head'},el('div',{className:'dm-peer'},avatarFor(peer.username||'?',32),el('strong',{className:'truncate',textContent:tagged(peer),title:tagged(peer)})),actions),status,history,box,el('div',{id:'comp'},picker.chip,picker.input,picker.button,inp,button));
- const poll=async()=>{try{await refresh()}finally{if(epoch===socialEpoch)socialTimer=setTimeout(poll,5000)}};poll();
+ $('#view').replaceChildren(el('div',{className:'dm-head'},el('div',{className:'dm-peer'},avatarFor(peer.username||'?',32),el('strong',{className:'truncate',textContent:tagged(peer),title:tagged(peer)})),actions),status,history,contextBar,box,el('div',{id:'comp'},picker.chip,picker.input,picker.button,inp,button));
+ stopDirectMessageUpdates=watchDirectMessages(account,peer.id,isCurrent,refresh);
 }
 function scheduleDraw(){if(renderFrame)return;renderFrame=requestAnimationFrame(()=>{renderFrame=0;draw()})}
 function updateSpeaking(){

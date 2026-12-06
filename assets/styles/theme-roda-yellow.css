@@ -348,6 +348,7 @@ input:disabled,select:disabled,textarea:disabled{opacity:.6;cursor:not-allowed}
 .chat-history-button{min-height:36px;font-size:var(--font-sm)}
 .chat-tools+#msgs{overflow-anchor:none}
 .dm-history{overflow-anchor:none}
+.dm-history[data-history-preview]>.msg:focus {background:var(--roda-selected);box-shadow:inset 2px 0 var(--ac)}
 .chat-search-pinned{display:flex;align-items:center;gap:6px;margin-top:10px}
 .chat-search-pinned input{width:auto}
 .chat-search-results{display:grid;gap:4px;max-height:42dvh;overflow:auto}
@@ -497,6 +498,11 @@ body.compact #msgs .msg { padding-block:3px; }
 .voice-screen #ctl .cb {border-radius:12px}
 .voice-screen #ctl .cb[aria-pressed=true] {background:var(--roda-selected);border-color:color-mix(in srgb,var(--ac) 45%,var(--ln))}
 #call-videos-only { width:auto;min-width:max-content;font-size:12px;padding-inline:10px;white-space:nowrap; }
+.voice-dock .call-quality[data-quality=poor] { color:var(--color-warning); }
+.voice-dock .call-quality[data-quality=lost] { color:var(--dg); }
+@media(max-width:767px){
+ .voice-dock>.call-quality:is([data-quality=poor],[data-quality=lost]) {display:block;order:3;flex-basis:100%;margin:0}
+}
 @media(max-width:767px){
  main>header { min-height:48px; }
  #msgs { padding-inline:6px; }

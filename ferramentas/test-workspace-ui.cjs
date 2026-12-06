@@ -7,7 +7,7 @@ const { chromium } = require('C:/Users/Honorio/.cache/codex-runtimes/codex-prima
 const root = path.resolve(__dirname, '..');
 const baseline=process.argv.includes('--baseline');
 const baselineAssets=baseline?new Map(['index.html','assets/styles/theme-roda-yellow.css','assets/message-menu.js'].map(file=>[
-  file,execFileSync('git',['show',(process.env.RODA_BASE_REF||'9a0a845')+':'+file],{cwd:root})
+  file,execFileSync('git',['show',(process.env.RODA_BASE_REF||'c562e3d')+':'+file],{cwd:root})
 ])):null;
 const capture=process.argv.includes('--capture');
 const screenshotPath=name=>path.join(root,'bin',name+(baseline?'-before':'-after')+'.png');
@@ -252,7 +252,7 @@ const server = http.createServer(async (req, res) => {
     const peerId='11111111-1111-4111-8111-111111111111';
     const dms=messages.map(message=>({...message,sender_id:peerId,recipient_id:'fixture-user'}));
     const archived={...dms.at(-1),id:'00000000-0000-4000-8000-000000000000',content:'DM arquivada fora da janela'};
-    let polls=0;
+    let polls=0,revision=0;
     await page.route('**/rest/v1/direct_messages?*',async route=>{
       const params=new URL(route.request().url()).searchParams;
       const predicates=params.getAll('or');
@@ -266,12 +266,27 @@ const server = http.createServer(async (req, res) => {
         await route.fulfill({json:[archived]});return;
       }
       if(predicates.length>1){
+        if(predicates[1].includes('id.lte.00000000-0000-4000-8000-000000000000')){
+          await route.fulfill({json:[archived]});return;
+        }
         assert.match(predicates[1],/id\.lt\.00000000-0000-4000-8000-000000000005/);
         await route.fulfill({json:dms.slice(60)});return;
       }
       polls++;
       const latest={...dms[0],id:'00000000-0000-4000-8000-000000000065',content:'Mensagem recebida durante a leitura'};
-      await route.fulfill({json:polls===1?dms.slice(0,60):[latest,...dms.slice(0,59)]});
+      const recovered={...latest,id:'00000000-0000-4000-8000-000000000066',content:'Mensagem após reconexão'};
+      const newest=revision===2?[recovered,latest]:revision===1||baseline&&polls>1?[latest]:[];
+      await route.fulfill({json:[...newest,...dms.slice(0,60-newest.length)]});
+    });
+    if(!baseline)await page.evaluate(()=>{
+      const original=sb.channel.bind(sb),remove=sb.removeChannel.bind(sb);
+      sb.channel=name=>{
+        if(!name.startsWith('dm-view-'))return original(name);
+        const hooks=[];
+        return window.fixtureDM={name,hooks,on(event,filter,handler){hooks.push({filter,handler});return this},
+          subscribe(callback){this.status=callback;callback('SUBSCRIBED');return this}};
+      };
+      sb.removeChannel=channel=>{if(channel===window.fixtureDM){window.fixtureDM.removed=true;return Promise.resolve('ok')}return remove(channel)};
     });
     await page.evaluate(id=>openDM({id,username:'Colega de teste',tag_number:2}),peerId);
     await page.getByText('Mensagem de histórico 64',{exact:true}).waitFor();
@@ -283,9 +298,15 @@ const server = http.createServer(async (req, res) => {
       await page.getByLabel('Data da mensagem').fill('2026-12-01');
       await page.getByRole('button',{name:'Buscar',exact:true}).click();
       await page.getByText('DM arquivada fora da janela',{exact:true}).waitFor();
-      assert.equal(await page.getByRole('button',{name:'Ir à mensagem',exact:true}).count(),0);
+      const jump=page.getByRole('button',{name:'Ir à mensagem',exact:true});
+      assert.equal(await jump.count(),1);
       if(capture)await page.screenshot({path:screenshotPath('roda-dm-search')});
-      await page.keyboard.press('Escape');
+      await jump.click();
+      await page.getByRole('button',{name:'Voltar à conversa'}).waitFor();
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'m00000000-0000-4000-8000-000000000000');
+      if(capture)await page.screenshot({path:screenshotPath('roda-dm-context'),animations:'disabled'});
+      await page.getByRole('button',{name:'Voltar à conversa'}).click();
+      assert.equal(await page.locator('#msgs .msg').count(),60);
       const composer=page.getByRole('textbox',{name:'Mensagem privada'});
       await composer.fill('Primeira linha');await composer.press('Shift+Enter');await composer.pressSequentially('Segunda linha');
       assert.equal(await composer.inputValue(),'Primeira linha\nSegunda linha');
@@ -303,15 +324,37 @@ const server = http.createServer(async (req, res) => {
       await page.getByRole('button',{name:'Carregar mensagens anteriores'}).click();
       await page.getByText('Início do histórico',{exact:true}).waitFor();
       assert.equal(await page.locator('#msgs .msg').count(),64);
+      const pollBefore= polls;
+      revision=1;
+      const realtimeStarted=performance.now();
+      await page.evaluate(id=>{
+        const event={new:{sender_id:id,recipient_id:me.id}};
+        window.fixtureDM.hooks[0].handler(event);
+        window.fixtureDM.hooks[0].handler(event);
+      },peerId);
       await page.getByText('Mensagem recebida durante a leitura',{exact:true}).waitFor({state:'attached',timeout:8000});
+      assert.equal(polls,pollBefore+1);
+      console.log('DM fixture: deduplicated realtime burst, one GET and rendered in '+Math.round(performance.now()-realtimeStarted)+'ms');
       assert.equal(await page.locator('#msgs .msg').count(),65);
       assert.equal(await page.evaluate(()=>window.dmAnchor.isConnected),true);
+      revision=2;
+      await page.evaluate(()=>{window.fixtureDM.status('CHANNEL_ERROR');window.fixtureDM.status('SUBSCRIBED')});
+      await page.getByText('Mensagem após reconexão',{exact:true}).waitFor({state:'attached'});
+      assert.equal(await page.locator('#msgs .msg').count(),66);
+      await page.evaluate(()=>{
+        room.localParticipant.connectionQuality='poor';updateCallQuality();
+      });
+      assert.equal(await page.locator('#call-quality').textContent(),'Conexão de voz: Instável');
     }
     if(capture)await page.screenshot({path:screenshotPath('roda-dm'),animations:'disabled'});
     await page.setViewportSize({width:390,height:844});
     assert.equal(await page.locator('#comp').isVisible(),true);
     assert.ok(await page.evaluate(()=>document.querySelector('#comp').getBoundingClientRect().bottom<=document.querySelector('#voice-dock').getBoundingClientRect().top));
     if(capture)await page.screenshot({path:screenshotPath('roda-dm-mobile'),animations:'disabled'});
+    if(!baseline){
+      await page.evaluate(()=>{stopSocial();window.fixtureDM.hooks[0].handler({new:{sender_id:'11111111-1111-4111-8111-111111111111',recipient_id:me.id}})});
+      assert.equal(await page.evaluate(()=>window.fixtureDM.removed),true);
+    }
     assert.deepEqual(errors,[]);
     console.log('PASS: isolated workspace fixture, settings and responsive layout; no real authentication/media tested');
   } finally {await browser.close();server.close();}
