@@ -478,10 +478,12 @@ function tickOwnerServerTimer(forceSave=false){if(!ownerServerTimerEnabled()||!o
 function startOwnerServerTimer(){clearInterval(ownerUsageTimer);if(!ownerServerTimerEnabled())return;ownerCallStartedAt=ownerUsageLastTick=ownerUsageLastSave=Date.now();ownerUsageSessionSeconds=0;try{ownerUsageStoredSeconds=Math.max(0,Number(localStorage.getItem(ownerUsageKey()))||0)}catch{ownerUsageStoredSeconds=0}ownerUsageTimer=setInterval(tickOwnerServerTimer,1000);tickOwnerServerTimer()}
 function stopOwnerServerTimer(){if(ownerUsageLastTick)tickOwnerServerTimer(true);clearInterval(ownerUsageTimer);ownerUsageTimer=null;ownerCallStartedAt=ownerUsageLastTick=ownerUsageSessionSeconds=ownerUsageStoredSeconds=ownerUsageLastSave=0}
 function updateVoiceDock(){let dock=document.getElementById('voice-dock');if(!dock){dock=el('aside',{id:'voice-dock',className:'voice-dock',ariaLabel:'Sua chamada ativa',role:'status',ariaLive:'polite'});document.body.append(dock)}dock.hidden=!voiceChannel;if(!voiceChannel){dock.dataset.signature='';return}const currentChannel=voiceChannel,currentServer=voiceServer,participantCount=room?room.remoteParticipants.size+1:0;
- const signature=[joining,currentChannel.id,currentChannel.name,currentChannel.private,room?.localParticipant.isMicrophoneEnabled,participantCount].join('|');if(dock.dataset.signature===signature)return;dock.dataset.signature=signature;
+ const signature=[joining,currentChannel.id,currentChannel.name,currentChannel.private,room?.localParticipant.isMicrophoneEnabled,room?.localParticipant.isCameraEnabled,room?.canPlaybackAudio,participantCount].join('|');if(dock.dataset.signature===signature)return;dock.dataset.signature=signature;
  dock.replaceChildren(el('strong',{textContent:joining?'Conectando à voz…':'Voz conectada'}),el('p',{textContent:currentChannel.name+' / '+(currentServer?.name||'')}),el('small',{textContent:participantCount?participantCount+' na chamada':'Preparando chamada'}),...(ownerServerTimerEnabled()?[el('div',{className:'owner-server-timer',title:'Estimativa calculada neste aparelho. Confira o painel do LiveKit para o consumo oficial.'},el('small',{id:'owner-call-time',textContent:ownerCallStartedAt?'Sua chamada: '+formatCallTime(Date.now()-ownerCallStartedAt):'Sua chamada: preparando…'}),el('small',{id:'owner-server-usage',textContent:'Estimativa local do limite mensal de 5.000 min-part.'}))]:[]),el('small',{id:'call-ping',textContent:pingMs===null?'Ping: —':'Ping: '+pingMs+' ms',title:'Tempo de ida e volta da conexão de mídia'}),el('div',{className:'voice-dock-actions'},
 el('button',{textContent:'Voltar à call',onclick:async()=>{if(currentChannel.private){showPrivateCall(currentChannel.peer,currentChannel.callSignalId);return}if(srv?.id!==currentServer?.id)await pickSrv(currentServer);if(voiceChannel?.id===currentChannel.id)pickCh(currentChannel);shut()}}),
 el('button',{textContent:room?.localParticipant.isMicrophoneEnabled?'🎤':'🔇',title:'Alternar microfone',ariaLabel:'Alternar microfone',disabled:joining,onclick:async()=>{try{const lp=room?.localParticipant;if(lp)await setCallMicrophone(lp,!lp.isMicrophoneEnabled);draw()}catch{toast('Confira a permissão do microfone.')}}}),
+el('button',{title:'Alternar câmera',ariaLabel:'Alternar câmera',ariaPressed:String(!!room?.localParticipant.isCameraEnabled),disabled:joining,onclick:async()=>{const active=room;if(!active)return;try{const lp=active.localParticipant;await lp.setCameraEnabled(!lp.isCameraEnabled,cameraOptions());if(room!==active){await active.disconnect();return}if(lp.isCameraEnabled)await applyCameraFilter(lp);draw()}catch{toast('Confira a permissão da câmera.')}}},Icon('video',17)),
+el('button',{title:'Ativar áudio da chamada',ariaLabel:'Ativar áudio da chamada',disabled:joining,onclick:async()=>{try{if(room)await activateCallAudio(room)}catch{toast('Não foi possível ativar o áudio. Tente novamente.')}}},Icon('volume',17)),
 el('button',{className:'dg',textContent:'Sair',title:'Desconectar chamada',onclick:()=>{leaveVoice();if(ch?.kind==='voice')voiceView(ch);note('Você saiu da sala de voz.')}})));}
 function voiceView(c){if(voiceChannel?.id===c.id&&voiceStage){$('#view').replaceChildren(voiceStage);draw();return}const head=c.private?el('div',{className:'private-call-head'},avatarFor(c.peer?.username||'?',42),el('div',{},el('strong',{textContent:tagged(c.peer)}),el('span',{textContent:'Chamada privada'})),el('span',{className:'private-call-status',textContent:'● Conectando com segurança'})):null;$('#view').replaceChildren(el('div',{className:'voice-screen'},...(head?[head]:[]),el('div',{id:'tiles'},el('div',{className:'empty',style:'grid-column:1/-1'},el('h2',{textContent:c.private?'Call com '+tagged(c.peer):c.name}),el('p',{textContent:c.private?'Converse por voz, ligue a câmera ou compartilhe sua tela.':'Entre para conversar por voz, vídeo ou tela.',style:'color:var(--mut);margin:0'}),el('button',{className:'pri',textContent:'Preparar entrada',onclick:()=>prejoin(c)}))),el('div',{id:'ctl'})));if(room||joining){const btn=$('#view .pri');if(btn)btn.textContent='Trocar para esta sala'}}
 const mobileCallDevice=()=>!nativeWindows&&(/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||matchMedia('(pointer:coarse)').matches);
@@ -703,6 +705,13 @@ function openMediaViewer(participant,publication,tile){
  dialog.append(el('header',{className:'media-viewer-head'},el('span',{},Icon(publication.source===LivekitClient.Track.Source.ScreenShare?'screen':'video',20),document.createTextNode(publication.source===LivekitClient.Track.Source.ScreenShare?'Tela compartilhada':'Câmera')),close),stage,controls);
  dialog.addEventListener('cancel',event=>{event.preventDefault();dialog.close()});dialog.addEventListener('close',cleanup,{once:true});document.body.append(dialog);dialog.showModal()
 }
+function focusCallTile(tile){
+ const tiles=tile.parentElement,enable=!tile.classList.contains('big');
+ tiles.querySelectorAll('.tile.big').forEach(item=>item.classList.remove('big'));
+ tile.classList.toggle('big',enable);tiles.classList.toggle('focus-mode',enable);
+ tiles.querySelectorAll('.tile-focus').forEach(button=>button.setAttribute('aria-pressed',String(button.closest('.tile').classList.contains('big'))));
+ const button=voiceStage?.querySelector('#call-grid');if(button)button.hidden=!enable;
+}
 function draw(){
  updateVoiceDock();renderCallPeople();if(!room)return;const L=LivekitClient,T=voiceStage?.querySelector('#tiles');if(!T)return;
  const q=room.localParticipant;
@@ -717,7 +726,7 @@ function draw(){
    const key=identity+':'+(v?.trackSid||v?.source||'avatar');wanted.add(key);
    let t=[...T.children].find(t=>t.dataset.key===key);
    if(!t){
-    t=el('div',{className:'tile',onclick:e=>{if(!e.target.closest('button,input,label'))t.classList.toggle('big')},ondblclick:e=>{if(!e.target.closest('button,input,label'))toggleTileFullscreen(t)}});
+    t=el('div',{className:'tile',onclick:e=>{if(!e.target.closest('button,input,label'))focusCallTile(t)},ondblclick:e=>{if(!e.target.closest('button,input,label'))toggleTileFullscreen(t)}});
      t.addEventListener('pointermove',()=>revealTileControls(t));t.addEventListener('focusin',()=>revealTileControls(t,3500));
     t.dataset.key=key;T.append(t);
    }
@@ -732,6 +741,7 @@ function draw(){
    if(!v&&!t.querySelector('.av')){const callProfile=identity===me?.id?prof:profileCache.get(identity)||mem.find(m=>m.user_id===identity)?.profiles,photo=avatarFor(callProfile?.username||p.name||'?',84);photo.classList.add('av');t.prepend(photo)}
    let nm=t.querySelector('.nm');if(!nm){nm=el('span',{className:'nm'});t.append(nm)}nm.textContent=label+(p.isMicrophoneEnabled?'':' 🔇');
    if(v&&!t.querySelector('.tile-open-media'))t.append(el('button',{className:'tile-open-media',title:'Abrir mídia em uma tela separada',ariaLabel:'Abrir '+label+' em uma tela separada',onclick:e=>{e.stopPropagation();openMediaViewer(p,v,t)}},Icon(v.source===L.Track.Source.ScreenShare?'screen':'video',17)));
+   if(v&&!t.querySelector('.tile-focus'))t.append(el('button',{className:'tile-focus',title:'Destacar esta transmissão',ariaLabel:'Destacar '+label,ariaPressed:'false',onclick:e=>{e.stopPropagation();focusCallTile(t)}},Icon('screen',17)));
    if(v&&!t.querySelector('.tile-fullscreen'))t.append(el('button',{className:'tile-fullscreen',onclick:e=>{e.stopPropagation();toggleTileFullscreen(t)}}));
    if(!p.isLocal&&!t.querySelector('.tile-volume-stack')){
     const volumeStack=el('div',{className:'tile-volume-stack'}),volumePanel=el('div',{className:'tile-volume-panel'}),volumeToggle=el('button',{className:'tile-volume-toggle',title:'Ajustar volumes',ariaLabel:'Ajustar volumes de '+p.name,ariaExpanded:'false'},Icon('volume',17));
@@ -758,6 +768,8 @@ function draw(){
  for(const t of [...T.children])if(!wanted.has(t.dataset.key)){if(t._videoTrack)t._videoTrack.detach(t._videoElement);const viewer=document.querySelector('#media-viewer');if(viewer&&viewer.dataset.mediaKey===t.dataset.key)viewer.close();t.remove()}
  for(const a of [...audio.children])if(!audioWanted.has(a.dataset.key)){a._track.detach(a);releaseRemoteAudioElement(a);a.remove()}
  T.classList.toggle('has-screen-share',!!T.querySelector('.screen-share-tile'));
+ T.classList.toggle('focus-mode',!!T.querySelector('.tile.big'));
+ let grid=voiceStage.querySelector('#call-grid');if(!grid){grid=el('button',{id:'call-grid',className:'cb',title:'Voltar à grade de participantes',ariaLabel:'Voltar à grade de participantes',textContent:'Grade',onclick:()=>{T.querySelectorAll('.big').forEach(tile=>tile.classList.remove('big'));T.querySelectorAll('.tile-focus').forEach(button=>button.setAttribute('aria-pressed','false'));T.classList.remove('focus-mode');grid.hidden=true}});voiceStage.querySelector('#ctl')?.prepend(grid)}grid.hidden=!T.classList.contains('focus-mode');
  syncFullscreenButtons();
 }
 // Preferências sincronizadas da conta e preferências locais de dispositivos.
@@ -857,12 +869,13 @@ function openSettings(initialPage='account'){
     el('div',{className:'security-actions'},report,el('button',{className:'dg',textContent:'Sair da conta',onclick:()=>{dialog.remove();sb.auth.signOut()}}))
    );
   }
-  content.replaceChildren(heading(pageNodes[page]?.[1]||'Configurações'),body,status,bar);bar.hidden=!isDirty()
+  content.replaceChildren(heading(pageNodes[page]?.[1]||'Configurações'),body,status,bar);bar.hidden=!isDirty();const mobileCategory=nav.querySelector('.settings-mobile-category');if(mobileCategory)mobileCategory.value=page;
  }
  savedSnapshot=snapshot();
  reset.onclick=()=>{draft=copyValue(userSettings);profileDraft={username:prof.username,display_name:prof.display_name||'',pronouns:prof.pronouns||'',bio:prof.bio||'',accent_color:prof.accent_color||'#f5b942',status:prof.status||'online',custom_status:prof.custom_status||''};savedSnapshot=snapshot();render()};
  save.onclick=async()=>{if(!profileDraft.username.trim())return;save.disabled=true;status.textContent='Salvando…';try{const profileValues={username:profileDraft.username.trim(),display_name:profileDraft.display_name.trim()||null,pronouns:profileDraft.pronouns.trim()||null,bio:profileDraft.bio.trim()||null,accent_color:profileDraft.accent_color,status:profileDraft.status,custom_status:profileDraft.custom_status.trim()||null};const{data,error}=await sb.from('profiles').update(profileValues).eq('id',me.id).select('*').single();if(error)throw error;await persistUserSettings(draft);if(room?.localParticipant?.isMicrophoneEnabled)await applyLiveMicrophoneSettings();if(room?.localParticipant?.isCameraEnabled)await applyCameraFilter();prof={...prof,...data};profileCache.set(me.id,prof);await trackOwnPresence();savedSnapshot=snapshot();mark();status.textContent='Configurações salvas, sincronizadas e aplicadas à chamada.';if(viewMode==='server'){drawChs();drawMem()}else if(viewMode==='home')showHome();else homeSidebar()}catch(error){status.textContent=error?.message?.includes('user_settings')?'A atualização do banco de configurações ainda não foi aplicada.':'Não foi possível salvar as configurações.'}finally{save.disabled=false}};
  let lastGroup='';for(const [id,[group,label]] of Object.entries(pageNodes)){if(group!==lastGroup){nav.append(el('span',{className:'settings-group',textContent:group}));lastGroup=group}const button=el('button',{textContent:label,onclick:()=>{page=id;render()}});button.dataset.page=id;nav.append(button)}
+ nav.append(el('select',{className:'settings-mobile-category',ariaLabel:'Categoria de configurações',value:page,onchange:event=>{page=event.target.value;render();content.scrollTop=0}},...Object.entries(pageNodes).map(([id,[group,label]])=>el('option',{value:id,textContent:group+' · '+label,selected:id===page}))));
  search.oninput=()=>{const term=search.value.trim().toLowerCase();nav.querySelectorAll('button[data-page]').forEach(b=>b.hidden=!!term&&!b.textContent.toLowerCase().includes(term));nav.querySelectorAll('.settings-group').forEach(g=>g.hidden=!!term)};
  nav.prepend(el('h3',{textContent:prof?.display_name||prof?.username||'Roda'}),search);dialog.append(el('div',{className:'settings-layout'},nav,content));dialog.addEventListener('cancel',e=>{e.preventDefault();close()});document.body.append(dialog);render();dialog.showModal();
 }
@@ -1214,4 +1227,4 @@ if(!nativeWindows)addEventListener('beforeinstallprompt',event=>{event.preventDe
 installButton.onclick=installAuth.onclick=windowsDevice&&!androidDevice?downloadWindows:requestInstall;
 addEventListener('appinstalled',()=>{installEvent=null;installButton.hidden=true;toast('Roda instalado como aplicativo')});
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
-</script></body></html>
+</script><script src="assets/workspace-layout.js"></script></body></html>
