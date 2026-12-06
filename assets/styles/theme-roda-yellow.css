@@ -463,6 +463,11 @@ main>header .icon-button:hover, main>header .icon-button[aria-expanded=true] { b
 body.compact #msgs .msg { padding-block:3px; }
 #comp { border-color:var(--roda-divider);background:var(--roda-well);box-shadow:none;border-radius:12px; }
 #comp input:not([type=file]) { min-width:0; }
+#comp textarea { flex:1;min-width:0;min-height:40px;max-height:128px;field-sizing:content;resize:none;border:0;background:transparent;color:var(--tx);font:inherit;padding:9px 6px; }
+.message-body p {white-space:pre-wrap;overflow-wrap:anywhere}
+.message-body p code,.chat-code {background:var(--roda-well);border:1px solid var(--roda-divider);border-radius:5px}
+.message-body p code {padding:0 3px}
+.chat-code {max-width:100%;overflow:auto;padding:9px 12px;margin:6px 0;font-size:.9em}
 #comp button { flex:none; }
 .message-menu-trigger { display:none; }
 .message-context-menu,.quick-navigation,.settings-dialog,.screen-share-dialog {

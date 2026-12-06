@@ -439,7 +439,30 @@ function attachmentNode(message){
  sb.storage.from(MESSAGE_FILE_BUCKET).createSignedUrl(message.attachment_path,3600).then(({data,error})=>{if(error||!data?.signedUrl)throw error||new Error('Link indisponível');const label=message.attachment_name||'Arquivo';if(isImage){const image=el('img',{alt:'Imagem enviada: '+label,loading:'lazy'});if(nativeWindows&&nativeWindowHidden){image.dataset.rodaMemorySrc=data.signedUrl;nativeParkedImages.add(image)}else image.src=data.signedUrl;const link=el('a',{href:data.signedUrl,target:'_blank',rel:'noopener',title:'Abrir '+label},image);frame.replaceChildren(link,el('small',{textContent:label+' · '+formatFileSize(message.attachment_size)}))}else frame.replaceChildren(el('a',{className:'file-download',href:data.signedUrl,target:'_blank',rel:'noopener',download:label,title:'Baixar '+label},Icon('plus',18),el('span',{className:'truncate',textContent:label,title:label}),el('small',{textContent:formatFileSize(message.attachment_size)})))}).catch(()=>frame.replaceChildren(el('span',{className:'attachment-error',textContent:'Não foi possível abrir este anexo.'})));
  return frame
 }
-function messageBodyNode(message){const body=el('div',{className:'message-body'});if(message.content)body.append(el('p',{textContent:message.content}));const attachment=attachmentNode(message);if(attachment)body.append(attachment);return body}
+function appendMessageText(body,content){
+ const blocks=content.split(/(^```[^\n]*\n[\s\S]*?^```[ \t]*(?=\n|$))/m);
+ for(const block of blocks){
+  if(!block.trim())continue;
+  if(block.startsWith('```')&&/^```[^\n]*\n[\s\S]*?^```[ \t]*$/m.test(block)){
+   const firstBreak=block.indexOf('\n'),end=block.lastIndexOf('```');
+   body.append(el('pre',{className:'chat-code'},el('code',{textContent:block.slice(firstBreak+1,end).replace(/\n$/,'')})));
+   continue;
+  }
+  const paragraph=el('p');
+  const tokens=block.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g);
+  tokens.forEach((token,index)=>{
+   if(index%2)paragraph.append(token.startsWith('`')?el('code',{textContent:token.slice(1,-1)}):el('strong',{textContent:token.slice(2,-2)}));
+   else paragraph.append(document.createTextNode(token));
+  });
+  body.append(paragraph);
+ }
+}
+function bindComposer(input,send){
+ input.addEventListener('keydown',event=>{
+  if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();send()}
+ });
+}
+function messageBodyNode(message){const body=el('div',{className:'message-body'});if(message.content)appendMessageText(body,message.content);const attachment=attachmentNode(message);if(attachment)body.append(attachment);return body}
 function scheduleMessageDelete(message){if(pendingMessageDeletes.has(message.id))return;const node=document.getElementById('m'+message.id),bar=el('div',{className:'undo-bar',role:'status'},el('span',{textContent:'Mensagem apagada.'}),el('button',{textContent:'Desfazer'}));node?.classList.add('pending-delete');const finish=async()=>{pendingMessageDeletes.delete(message.id);bar.remove();const{error}=await sb.from('messages').delete().eq('id',message.id);if(error){node?.classList.remove('pending-delete');toast('Não foi possível apagar a mensagem.')}};const timer=setTimeout(finish,6000);pendingMessageDeletes.set(message.id,timer);bar.querySelector('button').onclick=()=>{clearTimeout(timer);pendingMessageDeletes.delete(message.id);node?.classList.remove('pending-delete');bar.remove();toast('Mensagem restaurada.')};document.body.append(bar)}
  function msgNode(m,ctx={}){const mine=m.user_id===me.id,n=names[m.user_id]||'?',d=el('div',{className:'msg',id:'m'+m.id,tabIndex:0,ariaLabel:'Mensagem de '+n}),tools=el('div',{className:'tools'}),reply=m.reply_to&&ctx.messages?.get(m.reply_to);
  tools.append(el('button',{textContent:'Responder',onclick:()=>ctx.reply?.(m)}));
@@ -455,15 +478,15 @@ async function textView(c){
   const history=el('div',{className:'chat-history',hidden:true},historyButton,historyStatus);
   const searchButton=el('button',{className:'icon-button',title:'Buscar no histórico do canal',ariaLabel:'Buscar no histórico do canal',onclick:()=>openChannelMessageSearch(c,box)},Icon('search',18));
   const chatTools=el('div',{className:'chat-tools'},history,searchButton);
-  const loading=el('div',{className:'loading-stack',role:'status',ariaLabel:'Carregando mensagens'},...Skeleton('message',5)),box=el('div',{id:'msgs'},el('div',{className:'chat-welcome'},el('span',{className:'welcome-symbol',textContent:'#'}),el('h2',{textContent:'Boas-vindas a #'+c.name+'!'}),el('p',{textContent:'Este é o começo da conversa neste canal.'})),loading),jump=el('button',{className:'unread-jump',textContent:'Ir para não lidas',hidden:true}),inp=el('input',{placeholder:'Mensagem em #'+c.name,maxLength:2000});
+  const loading=el('div',{className:'loading-stack',role:'status',ariaLabel:'Carregando mensagens'},...Skeleton('message',5)),box=el('div',{id:'msgs'},el('div',{className:'chat-welcome'},el('span',{className:'welcome-symbol',textContent:'#'}),el('h2',{textContent:'Boas-vindas a #'+c.name+'!'}),el('p',{textContent:'Este é o começo da conversa neste canal.'})),loading),jump=el('button',{className:'unread-jump',textContent:'Ir para não lidas',hidden:true}),inp=el('textarea',{rows:1,title:'Enter envia · Shift+Enter quebra a linha',placeholder:'Mensagem em #'+c.name,ariaLabel:'Mensagem do canal',maxLength:2000});
   restoreDraft(inp,'channel:'+c.id);
  let sending=false,replyTarget=null,lastSentAt=0;const picker=createAttachmentPicker(),messages=new Map(),replyBar=el('div',{className:'muted',hidden:true,style:'padding:4px 10px'}),ctx={messages,reply:m=>{replyTarget=m;replyBar.hidden=false;replyBar.textContent='Respondendo a '+(names[m.user_id]||'?')+' — clique para cancelar';inp.focus()}};replyBar.onclick=()=>{replyTarget=null;replyBar.hidden=true};
  const send=async()=>{const t=inp.value.trim(),file=picker.state.file,remaining=Math.ceil(((Number(c.slowmode_seconds)||0)*1000-(Date.now()-lastSentAt))/1000);if((!t&&!file)||sending)return;if(remaining>0)return note('Aguarde '+remaining+'s para enviar outra mensagem neste canal.');sending=true;inp.disabled=true;let upload=null;
   try{if(file){note('Enviando '+file.name+'…');upload=await uploadMessageFile(file)}const content=t||('📎 '+file.name),{error}=await sb.from('messages').insert({channel_id:c.id,user_id:me.id,content,reply_to:replyTarget?.id||null,...upload});if(error)throw error;lastSentAt=Date.now();inp.value='';picker.clear();clearDraft('channel:'+c.id);replyTarget=null;replyBar.hidden=true;note('')}
  catch(e){await removeUploadedFile(upload?.attachment_path);note('Mensagem ou arquivo não enviado. O conteúdo foi mantido para tentar novamente.')}
  finally{sending=false;inp.disabled=false;inp.focus()}};
- inp.onkeydown=e=>{if(e.key==='Enter')send()};
- const emo=el('div',{id:'emo',hidden:true},...['😀','😂','😍','😎','🤔','😭','👍','👏','🔥','🎉','❤️','😮','🙏','💀','👀','✨','🎮','🍕'].map(x=>el('button',{textContent:x,onclick:()=>{inp.value+=x;inp.focus();emo.hidden=true}})));
+ bindComposer(inp,send);
+ const emo=el('div',{id:'emo',hidden:true},...['😀','😂','😍','😎','🤔','😭','👍','👏','🔥','🎉','❤️','😮','🙏','💀','👀','✨','🎮','🍕'].map(x=>el('button',{textContent:x,onclick:()=>{inp.value+=x;inp.dispatchEvent(new Event('input'));inp.focus();emo.hidden=true}})));
   $('#view').replaceChildren(chatTools,box,jump,replyBar,el('div',{id:'comp'},emo,picker.chip,picker.input,picker.button,el('button',{textContent:'😊',title:'Emojis',ariaLabel:'Abrir emojis',onclick:()=>emo.hidden=!emo.hidden}),inp,el('button',{className:'pri',textContent:'Enviar',onclick:send})));
   const historyQuery=()=>sb.from('messages').select('*').eq('channel_id',c.id)
    .order('created_at',{ascending:false}).order('id',{ascending:false}).limit(pageSize);
@@ -506,11 +529,22 @@ async function textView(c){
   if(p.eventType==='UPDATE'&&messages.has(p.new.id)){messages.set(p.new.id,p.new);document.getElementById('m'+p.new.id)?.replaceWith(msgNode(p.new,ctx))}
   if(p.eventType==='DELETE'){messages.delete(p.old.id);document.getElementById('m'+p.old.id)?.remove()}}).subscribe(s=>{if(s==='CHANNEL_ERROR'||s==='TIMED_OUT')note('Reconectando o chat…')})}
 function openChannelMessageSearch(channel,box){
- const dialog=el('dialog',{className:'quick-navigation channel-search-dialog',ariaLabel:'Buscar no canal'});
+ openMessageSearch({
+  box,title:'Buscar em #'+channel.name,label:'Buscar no canal',supportsPins:true,authorField:'user_id',
+  authors:mem.map(member=>[member.user_id,member.profiles?.username||names[member.user_id]||'Membro']),
+  query:()=>sb.from('messages').select('id,user_id,content,created_at,pinned').eq('channel_id',channel.id)
+ });
+}
+function directMessagesBetween(query,account,peer){
+ return query.or('and(sender_id.eq.'+account+',recipient_id.eq.'+peer+'),and(sender_id.eq.'+peer+',recipient_id.eq.'+account+')');
+}
+function openMessageSearch({box,title,label,supportsPins=false,authorField,authors,query:baseQuery}){
+ const dialog=el('dialog',{className:'quick-navigation channel-search-dialog',ariaLabel:label});
  const form=el('form');
  const input=el('input',{type:'search',placeholder:'Texto da mensagem',ariaLabel:'Texto da mensagem',maxLength:100});
  const author=el('select',{ariaLabel:'Autor'},el('option',{value:'',textContent:'Todos os autores'}),
-  ...mem.map(member=>el('option',{value:member.user_id,textContent:member.profiles?.username||names[member.user_id]||'Membro'})));
+  ...authors.map(([id,name])=>el('option',{value:id,textContent:name})));
+ const authorNames=new Map(authors);
  const date=el('input',{type:'date',ariaLabel:'Data da mensagem'});
  const pinned=el('input',{type:'checkbox'});
  const submit=el('button',{type:'submit',className:'pri',textContent:'Buscar'});
@@ -526,14 +560,14 @@ function openChannelMessageSearch(channel,box){
    filters={term:input.value.trim(),author:author.value,date:date.value,pinned:pinned.checked};
    cursor=null;results.replaceChildren();more.hidden=true;
   }
-  if(!Object.values(filters).some(Boolean)){status.textContent='Use pelo menos um filtro para buscar neste canal.';return}
+  if(!Object.values(filters).some(Boolean)){status.textContent='Use pelo menos um filtro para buscar na conversa.';return}
   if(filters.term.includes('*')){status.textContent='Remova o caractere * para buscar por texto literal.';return}
   submit.disabled=more.disabled=true;status.textContent='Buscando…';
   try{
-   let query=sb.from('messages').select('id,user_id,content,created_at,pinned').eq('channel_id',channel.id)
+   let query=baseQuery()
     .order('created_at',{ascending:false}).order('id',{ascending:false}).limit(pageSize);
    if(filters.term)query=query.ilike('content','%'+filters.term.replace(/[\\%_]/g,'\\$&')+'%');
-   if(filters.author)query=query.eq('user_id',filters.author);
+   if(filters.author)query=query.eq(authorField,filters.author);
    if(filters.date){
     const start=new Date(filters.date+'T00:00:00'),end=new Date(start);
     end.setDate(end.getDate()+1);
@@ -546,24 +580,26 @@ function openChannelMessageSearch(channel,box){
    if(error)throw error;
    for(const message of data){
     const item=el('article',{className:'chat-search-result'},
-     el('small',{textContent:(names[message.user_id]||'Autor')+' · '+new Date(message.created_at).toLocaleString('pt-BR')}),
+     el('small',{textContent:(authorNames.get(message[authorField])||names[message[authorField]]||'Autor')+' · '+new Date(message.created_at).toLocaleString('pt-BR')}),
      el('p',{textContent:message.content}));
-    const row=document.getElementById('m'+message.id);
-    if(row&&box.contains(row))item.append(el('button',{type:'button',textContent:'Ir à mensagem',onclick:()=>{
+    const findRow=()=>document.getElementById('m'+message.id);
+    if(box.contains(findRow()))item.append(el('button',{type:'button',textContent:'Ir à mensagem',onclick:()=>{
+     const row=findRow();if(!box.contains(row))return;
      dialog.close();row.scrollIntoView({block:'center'});row.focus({preventScroll:true});
     }}));
     results.append(item);
    }
    cursor=data.at(-1);more.hidden=data.length<pageSize;
-   status.textContent=results.childElementCount?results.childElementCount+' resultados exibidos':'Nenhuma mensagem encontrada.';
+   const count=results.childElementCount;
+   status.textContent=count===0?'Nenhuma mensagem encontrada.':count===1?'1 resultado exibido':count+' resultados exibidos';
   }catch{if(request===controller&&dialog.open)status.textContent='Não foi possível buscar. Tente novamente.'}
   finally{if(request===controller)submit.disabled=more.disabled=false}
  };
  form.onsubmit=event=>{event.preventDefault();run(true)};
  more.onclick=()=>run(false);
  form.append(input,el('div',{className:'channel-search-filters'},author,date),
-  el('label',{className:'chat-search-pinned'},pinned,' Apenas fixadas'),submit);
- dialog.append(el('div',{className:'quick-heading'},el('strong',{textContent:'Buscar em #'+channel.name}),el('button',{textContent:'×',ariaLabel:'Fechar busca',onclick:()=>dialog.close()})),form,status,results,more);
+  ...(supportsPins?[el('label',{className:'chat-search-pinned'},pinned,' Apenas fixadas')]:[]),submit);
+ dialog.append(el('div',{className:'quick-heading'},el('strong',{textContent:title}),el('button',{textContent:'×',ariaLabel:'Fechar busca',onclick:()=>dialog.close()})),form,status,results,more);
  dialog.addEventListener('close',()=>{request?.abort();dialog.remove()},{once:true});
  document.body.append(dialog);dialog.showModal();input.focus();
 }
@@ -912,6 +948,9 @@ function draw(){
  T.classList.toggle('has-screen-share',!!T.querySelector('.screen-share-tile'));
  T.classList.toggle('dense-call-grid',wanted.size>=5);
  const controls=voiceStage.querySelector('#ctl');
+ if(controls&&!controls.querySelector('#call-voice-settings')){
+  controls.append(el('button',{id:'call-voice-settings',className:'cb',title:'Configurações de voz e vídeo',ariaLabel:'Configurações de voz e vídeo',onclick:()=>openSettings('voice')},Icon('settings',19)));
+ }
  let filter=controls?.querySelector('#call-videos-only');
  if(controls&&!filter){
   filter=el('button',{id:'call-videos-only',className:'cb',textContent:'Só vídeos',ariaPressed:'false',onclick:()=>{
@@ -1287,34 +1326,36 @@ function showPeerProfile(peer){
 async function openDM(peer){
  if(!peer)return;enterHome('dm');const epoch=socialEpoch;$('#title').textContent='@ '+tagged(peer);
  const pageSize=60,account=me.id;
- const box=el('div',{id:'msgs',className:'dm-history'}),inp=el('input',{placeholder:'Conversar com @'+peer.username,maxLength:2000,ariaLabel:'Mensagem privada'});
+ const box=el('div',{id:'msgs',className:'dm-history'}),inp=el('textarea',{rows:1,title:'Enter envia · Shift+Enter quebra a linha',placeholder:'Conversar com @'+peer.username,maxLength:2000,ariaLabel:'Mensagem privada'});
  const status=el('p',{className:'muted',role:'status',hidden:true});
- const search=el('input',{className:'dm-search',placeholder:'Buscar nas mensagens carregadas',ariaLabel:'Buscar nas mensagens carregadas de '+peer.username});
+ const search=el('button',{className:'dm-icon-action',title:'Buscar no histórico da conversa',ariaLabel:'Buscar no histórico da conversa',onclick:()=>openMessageSearch({
+  box,title:'Buscar com '+peer.username,label:'Buscar na conversa privada',authorField:'sender_id',
+  authors:[[account,prof.username],[peer.id,peer.username]],
+  query:()=>directMessagesBetween(sb.from('direct_messages').select('id,sender_id,content,created_at'),account,peer.id)
+ })},Icon('search',19));
  const historyStatus=el('span',{className:'muted',role:'status'});
  const historyButton=el('button',{className:'chat-history-button',textContent:'Carregar mensagens anteriores',hidden:true});
  const history=el('div',{className:'chat-tools',hidden:true},el('div',{className:'chat-history'},historyButton,historyStatus));
  const picker=createAttachmentPicker(),rows=new Map();
  const isCurrent=()=>epoch===socialEpoch&&me?.id===account&&box.isConnected;
- const query=()=>sb.from('direct_messages').select('*')
-  .or('and(sender_id.eq.'+account+',recipient_id.eq.'+peer.id+'),and(sender_id.eq.'+peer.id+',recipient_id.eq.'+account+')')
+ const query=()=>directMessagesBetween(sb.from('direct_messages').select('*'),account,peer.id)
   .order('created_at',{ascending:false}).order('id',{ascending:false}).limit(pageSize);
  let sending=false,recent=[],older=[],cursor,expanded=false,scrollRestored=false,pollRequest=null;
  restoreDraft(inp,'dm:'+peer.id);
  const renderMessages=()=>{
-  const term=search.value.trim().toLowerCase(),seen=new Set();
+  const seen=new Set();
   const messages=[...older,...recent].filter(message=>{
    if(seen.has(message.id))return false;
    seen.add(message.id);return true;
   });
-  const shown=term?messages.filter(m=>(m.content||'').toLowerCase().includes(term)):messages;
-  const desired=shown.map(message=>{
+  const desired=messages.map(message=>{
    const previous=rows.get(message.id),signature=JSON.stringify(message);
    if(previous?.signature===signature)return previous.node;
    const author=message.sender_id===account?prof.username:peer.username;
-   const node=el('div',{className:'msg'},ava(author),el('div',{className:'message-copy'},el('b',{textContent:author}),el('small',{textContent:new Date(message.created_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}),messageBodyNode(message)));
+   const node=el('div',{id:'m'+message.id,className:'msg',tabIndex:-1},ava(author),el('div',{className:'message-copy'},el('b',{textContent:author}),el('small',{textContent:new Date(message.created_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}),messageBodyNode(message)));
    rows.set(message.id,{signature,node});return node;
   });
-  if(!desired.length){box.replaceChildren(EmptyState('⌕',term?'Nenhuma mensagem carregada encontrada':'Comece a conversa',term?'Tente outra palavra ou carregue páginas anteriores.':'Envie a primeira mensagem para '+peer.username+'.'))}
+  if(!desired.length){box.replaceChildren(EmptyState('⌕','Comece a conversa','Envie a primeira mensagem para '+peer.username+'.'))}
   else {
    const keep=new Set(desired);
    for(const node of [...box.children])if(!keep.has(node))node.remove();
@@ -1374,7 +1415,7 @@ async function openDM(peer){
   finally{historyButton.disabled=false}
  };
  const send=async()=>{const text=inp.value.trim(),file=picker.state.file;if((!text&&!file)||sending)return;sending=true;button.disabled=true;let upload=null;try{if(file){status.hidden=false;status.textContent='Enviando '+file.name+'…';upload=await uploadMessageFile(file)}const content=text||('📎 '+file.name),{error}=await sb.from('direct_messages').insert({sender_id:me.id,recipient_id:peer.id,content,...upload});if(error)throw error;if(epoch!==socialEpoch)return;inp.value='';picker.clear();clearDraft('dm:'+peer.id);status.hidden=true;await refresh()?.catch(()=>{});box.scrollTop=box.scrollHeight}catch(e){await removeUploadedFile(upload?.attachment_path);status.hidden=false;status.textContent='Mensagem ou arquivo não enviado. A amizade precisa estar aceita; o conteúdo foi mantido.'}finally{sending=false;button.disabled=false}};
- const button=el('button',{className:'pri',textContent:'Enviar',onclick:send}),pinned=pinnedDmIds().includes(peer.id),pinButton=el('button',{className:'dm-icon-action'+(pinned?' on':''),textContent:pinned?'★':'☆',title:pinned?'Desafixar conversa':'Fixar conversa',ariaLabel:pinned?'Desafixar conversa':'Fixar conversa',onclick:()=>{const on=togglePinnedDm(peer);pinButton.textContent=on?'★':'☆';pinButton.classList.toggle('on',on);pinButton.title=on?'Desafixar conversa':'Fixar conversa';pinButton.setAttribute('aria-label',pinButton.title)}});search.oninput=renderMessages;inp.onkeydown=e=>{if(e.key==='Enter')send()};
+ const button=el('button',{className:'pri',textContent:'Enviar',onclick:send}),pinned=pinnedDmIds().includes(peer.id),pinButton=el('button',{className:'dm-icon-action'+(pinned?' on':''),textContent:pinned?'★':'☆',title:pinned?'Desafixar conversa':'Fixar conversa',ariaLabel:pinned?'Desafixar conversa':'Fixar conversa',onclick:()=>{const on=togglePinnedDm(peer);pinButton.textContent=on?'★':'☆';pinButton.classList.toggle('on',on);pinButton.title=on?'Desafixar conversa':'Fixar conversa';pinButton.setAttribute('aria-label',pinButton.title)}});bindComposer(inp,send);
  const actions=el('div',{className:'dm-actions'},el('button',{className:'dm-icon-action',title:'Iniciar chamada de voz',ariaLabel:'Iniciar chamada de voz',onclick:()=>openPrivateCall(peer)},Icon('phone',19)),el('button',{className:'dm-icon-action',title:'Iniciar chamada com câmera',ariaLabel:'Iniciar chamada com câmera',onclick:()=>openPrivateCall(peer,{startVideo:true})},Icon('video',19)),pinButton,el('button',{className:'dm-icon-action',title:'Adicionar amigo',ariaLabel:'Adicionar amigo',onclick:()=>requestFriendFromDm(peer)},Icon('users',19)),el('button',{className:'dm-icon-action',title:'Abrir perfil',ariaLabel:'Abrir perfil',onclick:()=>showPeerProfile(peer)},Icon('profile',19)),search);
  $('#view').replaceChildren(el('div',{className:'dm-head'},el('div',{className:'dm-peer'},avatarFor(peer.username||'?',32),el('strong',{className:'truncate',textContent:tagged(peer),title:tagged(peer)})),actions),status,history,box,el('div',{id:'comp'},picker.chip,picker.input,picker.button,inp,button));
  const poll=async()=>{try{await refresh()}finally{if(epoch===socialEpoch)socialTimer=setTimeout(poll,5000)}};poll();

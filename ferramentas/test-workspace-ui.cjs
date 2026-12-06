@@ -7,7 +7,7 @@ const { chromium } = require('C:/Users/Honorio/.cache/codex-runtimes/codex-prima
 const root = path.resolve(__dirname, '..');
 const baseline=process.argv.includes('--baseline');
 const baselineAssets=baseline?new Map(['index.html','assets/styles/theme-roda-yellow.css','assets/message-menu.js'].map(file=>[
-  file,execFileSync('git',['show',(process.env.RODA_BASE_REF||'05840c9')+':'+file],{cwd:root})
+  file,execFileSync('git',['show',(process.env.RODA_BASE_REF||'9a0a845')+':'+file],{cwd:root})
 ])):null;
 const capture=process.argv.includes('--capture');
 const screenshotPath=name=>path.join(root,'bin',name+(baseline?'-before':'-after')+'.png');
@@ -138,6 +138,10 @@ const server = http.createServer(async (req, res) => {
       await videos.click();
       assert.equal(await page.locator('#tiles>.tile:visible').count(),6);
       assert.equal(await page.evaluate(()=>window.fixtureVideo===document.querySelector('#tiles video')),true);
+      await page.getByRole('button',{name:'Configurações de voz e vídeo',exact:true}).click();
+      assert.equal(await page.getByRole('heading',{name:'Voz e vídeo',exact:true}).isVisible(),true);
+      await page.getByRole('button',{name:'Fechar configurações',exact:true}).click();
+      assert.equal(await page.evaluate(()=>window.fixtureVideo===document.querySelector('#tiles video')),true);
       await page.evaluate(()=>{window.shareResult=confirmScreenShareWithAudio(room.localParticipant,{})});
       await page.getByRole('dialog',{name:'Compartilhar tela com som'}).waitFor();
       await page.keyboard.press('Escape');
@@ -216,11 +220,7 @@ const server = http.createServer(async (req, res) => {
     assert.ok(anchorDelta<=8,'Reading anchor shifted by '+anchorDelta+'px');
     console.log('History fixture: 60 initial + 4 on demand in '+Math.round(performance.now()-historyStarted)+'ms; anchor shift '+anchorDelta+'px');
     assert.equal(historyRequests,2);
-    if(baseline){
-      await page.getByRole('button',{name:'Buscar mensagens carregadas'}).click();
-      await page.getByRole('checkbox',{name:'Apenas fixadas'}).check();
-      await page.getByRole('button',{name:'Mensagem de histórico 1',exact:true}).click();
-    }else{
+    {
       await page.getByRole('button',{name:'Buscar no histórico do canal'}).click();
       await page.getByRole('checkbox',{name:'Apenas fixadas'}).check();
       await page.getByRole('combobox',{name:'Autor',exact:true}).selectOption('fixture-user');
@@ -251,12 +251,20 @@ const server = http.createServer(async (req, res) => {
     await page.setViewportSize({width:1440,height:900});
     const peerId='11111111-1111-4111-8111-111111111111';
     const dms=messages.map(message=>({...message,sender_id:peerId,recipient_id:'fixture-user'}));
+    const archived={...dms.at(-1),id:'00000000-0000-4000-8000-000000000000',content:'DM arquivada fora da janela'};
     let polls=0;
     await page.route('**/rest/v1/direct_messages?*',async route=>{
       const params=new URL(route.request().url()).searchParams;
       const predicates=params.getAll('or');
       assert.match(predicates[0],/recipient_id\.eq\.fixture-user/);
       assert.ok(predicates[0].includes(peerId));
+      if(params.has('content')){
+        assert.equal(params.get('content'),'ilike.%arquivada%');
+        assert.equal(params.get('sender_id'),'eq.'+peerId);
+        assert.equal(params.getAll('created_at').length,2);
+        assert.equal(params.get('limit'),'30');
+        await route.fulfill({json:[archived]});return;
+      }
       if(predicates.length>1){
         assert.match(predicates[1],/id\.lt\.00000000-0000-4000-8000-000000000005/);
         await route.fulfill({json:dms.slice(60)});return;
@@ -268,6 +276,28 @@ const server = http.createServer(async (req, res) => {
     await page.evaluate(id=>openDM({id,username:'Colega de teste',tag_number:2}),peerId);
     await page.getByText('Mensagem de histórico 64',{exact:true}).waitFor();
     assert.equal(await page.locator('#msgs .msg').count(),60);
+    if(!baseline){
+      await page.getByRole('button',{name:'Buscar no histórico da conversa'}).click();
+      await page.getByLabel('Texto da mensagem').fill('arquivada');
+      await page.getByRole('combobox',{name:'Autor',exact:true}).selectOption(peerId);
+      await page.getByLabel('Data da mensagem').fill('2026-12-01');
+      await page.getByRole('button',{name:'Buscar',exact:true}).click();
+      await page.getByText('DM arquivada fora da janela',{exact:true}).waitFor();
+      assert.equal(await page.getByRole('button',{name:'Ir à mensagem',exact:true}).count(),0);
+      if(capture)await page.screenshot({path:screenshotPath('roda-dm-search')});
+      await page.keyboard.press('Escape');
+      const composer=page.getByRole('textbox',{name:'Mensagem privada'});
+      await composer.fill('Primeira linha');await composer.press('Shift+Enter');await composer.pressSequentially('Segunda linha');
+      assert.equal(await composer.inputValue(),'Primeira linha\nSegunda linha');
+      assert.equal(await page.evaluate(id=>localStorage.getItem(draftKey('dm:'+id)),peerId),'Primeira linha\nSegunda linha');
+      await composer.fill('');
+      assert.deepEqual(await page.evaluate(()=>{
+        const line='**Negrito** e '+String.fromCharCode(96)+'<img src=x>'+String.fromCharCode(96);
+        const fence=String.fromCharCode(96).repeat(3);
+        const node=messageBodyNode({content:line+'\n'+fence+'html\n<script>alert(1)</script>\n'+fence});
+        return [node.querySelector('strong')?.textContent,node.querySelector('p code')?.textContent,node.querySelector('pre code')?.textContent,node.querySelectorAll('img,script').length];
+      }),['Negrito','<img src=x>','<script>alert(1)</script>',0]);
+    }
     await page.locator('#msgs').evaluate(box=>{box.scrollTop=0;window.dmAnchor=box.firstElementChild});
     if(!baseline){
       await page.getByRole('button',{name:'Carregar mensagens anteriores'}).click();
