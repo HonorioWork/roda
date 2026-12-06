@@ -507,17 +507,18 @@ function microphoneTrackEnded(participant){
  const source=window.LivekitClient?.Track?.Source?.Microphone,publication=source?participant?.getTrackPublication?.(source):null,track=publication?.track?.mediaStreamTrack||publication?.track?.mediaStream?.getAudioTracks?.()[0];return !track||track.readyState==='ended'
 }
 async function recoverMobileCallSession(){
- const active=room,currentChannel=voiceChannel;if(!active||!currentChannel||!mobileCallDevice()||mobileRecoveryBusy)return;mobileRecoveryBusy=true;
+ const active=room,currentChannel=voiceChannel,attempt=voiceAttempt;if(!active||!currentChannel||!mobileCallDevice()||mobileRecoveryBusy)return;
+ const recovery={};mobileRecoveryBusy=recovery;const stillActive=()=>room===active&&voiceChannel===currentChannel&&voiceAttempt===attempt;
  try{
   if(mobileCallNeedsReconnect||active.state===window.LivekitClient?.ConnectionState?.Disconnected){
-   note('Reconectando chamada e microfone…');const{data,error}=await sb.functions.invoke('lk-token',{body:currentChannel.private?{peer_id:currentChannel.peer.id}:{channel_id:currentChannel.id}});if(error||!data?.url||!data?.token)throw new Error('token');await active.connect(data.url,data.token);mobileCallNeedsReconnect=false
+   note('Reconectando chamada e microfone…');const{data,error}=await sb.functions.invoke('lk-token',{body:currentChannel.private?{peer_id:currentChannel.peer.id}:{channel_id:currentChannel.id}});if(!stillActive())return;if(error||!data?.url||!data?.token)throw new Error('token');await active.connect(data.url,data.token);if(!stillActive()){await active.disconnect();return}mobileCallNeedsReconnect=false
   }
   try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch{}
-  await startMobileCallKeepalive();try{await active.startAudio()}catch{}
-  if(mobileMicWasEnabled&&(!active.localParticipant.isMicrophoneEnabled||microphoneTrackEnded(active.localParticipant))){try{await active.localParticipant.setMicrophoneEnabled(false)}catch{}await setCallMicrophone(active.localParticipant,true);toast('Microfone reconectado após voltar ao Roda.')}
+  await startMobileCallKeepalive();if(!stillActive())return;try{await active.startAudio()}catch{}if(!stillActive())return;
+  if(mobileMicWasEnabled&&(!active.localParticipant.isMicrophoneEnabled||microphoneTrackEnded(active.localParticipant))){try{await active.localParticipant.setMicrophoneEnabled(false)}catch{}if(!stillActive())return;await setCallMicrophone(active.localParticipant,true);if(!stillActive()){await active.disconnect();return}toast('Microfone reconectado após voltar ao Roda.')}
   setupMobileCallSession();note('Voz conectada');scheduleDraw()
- }catch{note('O celular suspendeu a chamada. Abra o Roda e toque no microfone para reconectar.');toast('Não foi possível restaurar o microfone automaticamente.')}
- finally{mobileRecoveryBusy=false}
+ }catch{if(stillActive()){note('O celular suspendeu a chamada. Abra o Roda e toque no microfone para reconectar.');toast('Não foi possível restaurar o microfone automaticamente.')}}
+ finally{if(mobileRecoveryBusy===recovery)mobileRecoveryBusy=false}
 }
 function setupMobileCallSession(){
  if(!room||!mobileCallDevice())return;document.body.classList.add('mobile-call-active');mobileMicWasEnabled=!!room.localParticipant.isMicrophoneEnabled;try{if(navigator.audioSession)navigator.audioSession.type='play-and-record'}catch{}startMobileCallKeepalive();
@@ -526,7 +527,7 @@ function setupMobileCallSession(){
  }
 }
 function clearMobileCallSession(){document.body.classList.remove('mobile-call-active');restoreCameraAfterBackground=mobileMicWasEnabled=mobileCallBackgrounded=mobileCallNeedsReconnect=mobileRecoveryBusy=false;stopMobileCallKeepalive();for(const action of ['play','pause','togglemicrophone','togglecamera','hangup'])setMediaAction(action,null);try{if(navigator.mediaSession){navigator.mediaSession.playbackState='none';navigator.mediaSession.metadata=null}}catch{}try{if(navigator.audioSession)navigator.audioSession.type='auto'}catch{}}
-document.addEventListener('visibilitychange',async()=>{if(!room||!mobileCallDevice())return;const participant=room.localParticipant;if(document.hidden){mobileCallBackgrounded=true;mobileMicWasEnabled=!!participant.isMicrophoneEnabled;restoreCameraAfterBackground=!!participant.isCameraEnabled;startMobileCallKeepalive();if(restoreCameraAfterBackground)try{await participant.setCameraEnabled(false)}catch{}}else{mobileCallBackgrounded=false;await recoverMobileCallSession();if(restoreCameraAfterBackground){restoreCameraAfterBackground=false;try{await participant.setCameraEnabled(true,cameraOptions());await applyCameraFilter(participant)}catch{}}}});
+document.addEventListener('visibilitychange',async()=>{if(!room||!mobileCallDevice())return;const active=room,participant=active.localParticipant,attempt=voiceAttempt;const stillActive=()=>room===active&&voiceAttempt===attempt;if(document.hidden){mobileCallBackgrounded=true;mobileMicWasEnabled=!!participant.isMicrophoneEnabled;restoreCameraAfterBackground=!!participant.isCameraEnabled;startMobileCallKeepalive();if(restoreCameraAfterBackground)try{await participant.setCameraEnabled(false)}catch{}}else{mobileCallBackgrounded=false;await recoverMobileCallSession();if(!stillActive()||document.hidden)return;if(restoreCameraAfterBackground){restoreCameraAfterBackground=false;try{await participant.setCameraEnabled(true,cameraOptions());if(!stillActive()){await active.disconnect();return}await applyCameraFilter(participant)}catch{}}}});
 addEventListener('pageshow',()=>{mobileCallBackgrounded=false;recoverMobileCallSession()});
 addEventListener('focus',()=>{if(!document.hidden)recoverMobileCallSession()});
 addEventListener('online',()=>recoverMobileCallSession());

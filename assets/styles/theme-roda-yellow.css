@@ -329,3 +329,16 @@ a{color:var(--color-accent)}
 .voice-screen>#tiles>.empty{max-width:480px;min-height:0;padding:clamp(24px,6vh,60px) 20px}.voice-screen>#tiles>.empty .pri{min-width:168px;min-height:44px}
 .voice-screen>#ctl:empty{display:none}
 @media(max-width:700px){.presence-menu{width:calc(100vw - 16px)!important}.presence-option{min-height:58px}}
+
+/* Shared control states: disabled actions do not respond visually like clicks. */
+button:disabled{cursor:not-allowed;transform:none!important}
+button:disabled:hover{border-color:var(--color-border)}
+button[aria-busy="true"]{cursor:progress}
+input:disabled,select:disabled,textarea:disabled{opacity:.6;cursor:not-allowed}
+.settings-dialog.app-settings .settings-layout{background:var(--p1)}
+.settings-dialog.app-settings .settings-main{background:var(--p2)}
+.settings-dialog.app-settings .settings-card,.settings-dialog.app-settings .settings-search,
+.settings-dialog.app-settings textarea,.settings-dialog.app-settings .unsaved-bar{background:var(--p1)!important;color:var(--tx);border-color:var(--ln)}
+.settings-dialog.app-settings .settings-group{color:var(--mut)}
+.reduce-motion *{scroll-behavior:auto!important}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
