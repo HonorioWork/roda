@@ -35,6 +35,26 @@ const server = http.createServer(async (req, res) => {
       drawSrvs();drawChs();drawMem();voiceView(ch);document.querySelector('#title').textContent='Conversa';
     });
     const session=await page.context().newCDPSession(page);await session.send('Performance.enable');
+    await page.keyboard.press('Control+k');
+    await page.getByRole('combobox',{name:'Buscar destino'}).fill('configuracoes');
+    assert.equal(await page.getByRole('option').count(),1);
+    await page.keyboard.press('Enter');
+    assert.equal(await page.getByRole('dialog',{name:'Configurações do Roda'}).isVisible(),true);
+    await page.getByRole('button',{name:'Fechar configurações',exact:true}).click();
+    await page.getByRole('button',{name:'Navegação rápida',exact:true}).click();
+    await page.getByRole('combobox',{name:'Buscar destino'}).fill('inexistente');
+    assert.equal(await page.getByRole('option').count(),0);
+    await page.keyboard.press('Escape');
+    await page.evaluate(()=>{
+      const message=msgNode({id:'menu-test',user_id:'another-user',content:'Mensagem de teste',created_at:new Date().toISOString()},{reply:()=>window.fixtureReply=true});
+      document.querySelector('#view').append(message);
+    });
+    await page.locator('#mmenu-test').focus();await page.keyboard.press('Shift+F10');
+    assert.equal(await page.getByRole('menu',{name:'Ações da mensagem'}).isVisible(),true);
+    assert.equal(await page.getByRole('menuitem',{name:'Excluir',exact:true}).count(),0);
+    await page.getByRole('menuitem',{name:'Responder',exact:true}).click();
+    assert.equal(await page.evaluate(()=>window.fixtureReply),true);
+    await page.evaluate(()=>document.querySelector('#mmenu-test').remove());
     const before=await session.send('Performance.getMetrics');
     const durations=await page.evaluate(() => {
       const values=[];
