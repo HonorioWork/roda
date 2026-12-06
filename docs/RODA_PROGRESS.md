@@ -21,6 +21,10 @@ Impacto: restaura assinaturas ao ativar janela. Sem alteração de captura, qual
 - Teste ferramentas/test-background-media.cjs executa o handler real com objetos de teste: não cancela vídeo, não reassina sala antiga, restaura imagens e permite ciclos repetidos. Não é teste real de chamada.
 
 ## Validação e pendências
+- Continuação P0 após 9d9ee3a: corrigida assinatura de renderCallPeople para incluir câmera, compartilhamento e ensurdecimento; o teste reproduziu ícones desatualizados antes da correção e passou depois. Mantida atualização incremental.
+- Picture-in-picture implementado com detecção da API e vídeo carregado, tratamento de bloqueio e fechamento ao sair sem atrasar a invalidação da chamada. Estado: implementado, aguardando transmissão real. Não prometido em navegadores sem suporte.
+- Testes adicionados: test-camera-recovery.cjs cobre restauração normal e saída durante recuperação/ativação; test-picture-in-picture.cjs cobre disponibilidade, entrar/sair, vídeo sem metadados e recusa da API. Testes simulados, não mídia real.
+- test-workspace-ui.cjs ampliado: verifica ícones ao ligar/desligar câmera/tela. Interface e testes de background/reconexão passaram. Arquivos: index.html, CSS do tema, testes e este registro. Sem publicação, custo, alterações de dados ou infraestrutura.
 - Etapa UX/UI: preservados 17efccb e 8999a0a. Ambiente local isolado com perfil/servidor/participantes fictícios, sem sessão real e com tráfego externo bloqueado exceto SDKs CDN. Interface interna inspecionada por capturas; não equivale a autenticação ou mídia real.
 - Referência funcional consultada: https://support.discord.com/hc/en-us/articles/360041721052-Video-Calls (grade/foco e controles persistentes). Sem copiar ativos/código.
 - Implementado: painéis de canais/membros ajustáveis por arraste ou teclado em >=1400px, limites de largura e preferência local; membros recolhíveis no desktop; drawers existentes mantidos abaixo desse tamanho. Nenhum remount de mídia.

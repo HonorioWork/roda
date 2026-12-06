@@ -66,6 +66,11 @@ const server = http.createServer(async (req, res) => {
       room={localParticipant:local,remoteParticipants:new Map([['fixture-peer',{identity:'fixture-peer',name:'Participante de teste',isMicrophoneEnabled:true,videoTrackPublications:new Map([['video',publication]]),audioTrackPublications:new Map()}]])};
       draw();window.fixtureVideo=document.querySelector('#tiles video');
     });
+    await page.evaluate(()=>{room.localParticipant.isCameraEnabled=true;room.localParticipant.isScreenShareEnabled=true;renderCallPeople()});
+    assert.equal(await page.locator('.channel-person[data-participant="fixture-user"] [aria-label="Câmera ligada"]').count(),1);
+    assert.equal(await page.locator('.channel-person[data-participant="fixture-user"] [aria-label="Compartilhando tela"]').count(),1);
+    await page.evaluate(()=>{room.localParticipant.isCameraEnabled=false;room.localParticipant.isScreenShareEnabled=false;renderCallPeople()});
+    assert.equal(await page.locator('.channel-person[data-participant="fixture-user"] [aria-label="Câmera ligada"]').count(),0);
     await page.locator('.screen-share-tile').hover();
     await page.getByRole('button',{name:/^Destacar Participante/}).click();
     assert.equal(await page.locator('#tiles.focus-mode').count(),1);
