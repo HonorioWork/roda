@@ -21,6 +21,28 @@ Impacto: restaura assinaturas ao ativar janela. Sem alteração de captura, qual
 - Teste ferramentas/test-background-media.cjs executa o handler real com objetos de teste: não cancela vídeo, não reassina sala antiga, restaura imagens e permite ciclos repetidos. Não é teste real de chamada.
 
 ## Validação e pendências
+- Lote após `d7b0219`. Histórico de canais por páginas de 60, com cursor por horário e UUID. A busca permite saltar para mensagens carregadas e filtrar fixadas. AMOLED disponível em Aparência. No celular, controles da chamada na parte inferior do layout liberam o campo de mensagem. Reversão pelo commit do lote.
+- Teste isolado Edge com perfil fictício e respostas interceptadas. A base mostra 60 de 64 mensagens e não oferece página anterior. A execução final solicitou as quatro restantes em 135 ms e manteve a posição de leitura com deslocamento inferior a 2 px. Cobertos horários iguais, filtro de fixadas, foco no resultado e ausência de sobreposição do painel no celular. Regressões automatizadas de mídia e leitura passaram. Capturas locais revisadas em `bin/workspace-amoled-history.png` e `bin/workspace-amoled-mobile.png`.
+- Amostra exploratória equivalente no Edge (base/versão final) antes dos testes de histórico. Carregamento local 160/167 ms, CPU acumulada do roteiro de configurações 54,6/53,6 ms, heap JS 4,73/4,74 MiB. Uma execução por versão, sem evidência de ganho geral. RAM total, FPS, desempenho com chamadas e consultas reais pendentes.
+
+### Matriz compacta — RODA em relação ao Discord
+
+| Capacidade | Estado no RODA | Limite ou trabalho restante |
+| --- | --- | --- |
+| Histórico, edição, exclusão, respostas, rascunhos | Parcial | Páginas de canal implementadas. DM continua com janela recente. Respostas de canal existentes. Virtualização pendente. |
+| Pesquisa e mensagens fixadas | Parcial | Busca e filtro de fixadas nas páginas carregadas. Fixação de canal existente. Busca em todo o servidor pendente. |
+| Reações, menções e digitação | Ausente | Seletor de emojis é para composição. Reações persistentes, menções estruturadas e digitação não identificadas. |
+| Não lidas | Parcial | Marcadores de canais existentes. Cobertura e sincronização de DMs pendentes. |
+| Uploads e prévias | Parcial | Anexos e prévias de imagens existentes. Prévia de links e auditoria de Storage pendentes. |
+| Amizades, perfis e status | Existente | Solicitações, DMs individuais, avatar, bio e presença. Grupos privados ausentes. |
+| Servidores, categorias e organização | Parcial | Servidores e canais, reordenação, favoritos e seção recolhível existentes. Categorias personalizáveis e permissões por canal pendentes. |
+| Cargos, convites e moderação | Parcial | Cargos, convites, denúncias e ações administrativas existentes. Paridade de permissões, auditoria de RLS e validação das políticas pendentes. |
+| Aparência e navegação | Implementada por etapas | Claro, escuro e AMOLED, Ctrl+K, menu contextual, painéis ajustáveis e categorias mobile. Revisão ampla de perfis e modais pendente. |
+| Voz, webcam, transmissão, PiP | Parcial | Seleção de dispositivo, volumes individuais, qualidade 720p/1080p e PiP implementados. Validação real bloqueada sem duas sessões e mídia. Push-to-talk não identificado. |
+| Notificações, Windows e PWA | Parcial | Central e alertas existentes. Push e validação de segundo plano nos dispositivos pendentes. |
+| Segurança, infraestrutura e recursos avançados | Pendente | E2EE, contingência externa e itens P2 do prompt mestre pendentes. Produção fora do ambiente de teste. |
+
+### Registro anterior
 - Lote continuidade após 3e3bfdf: navegação rápida Ctrl+K/⌘K e botão no cabeçalho, pesquisa sem acentos, setas/Enter/Esc e destinos já carregados (servidores, canais, amigos e configurações). Reutiliza navegação existente, não inicia chamadas automaticamente.
 - Leitura: posições de canais/DM preservadas em memória por conta, máximo 50 conversas, sem cache de conteúdo. Segue o final se o usuário estava no final. Mensagens privadas agora detectam mudanças no conteúdo pelo snapshot recebido, não apenas IDs. Persistência entre reinícios e paginação/virtualização real continuam pendentes.
 - Menu contextual de mensagens: botão direito e Shift+F10, setas/Home/End/Esc, restauração de foco, ações reutilizadas da própria mensagem (sem ampliar permissões). Seleção de texto, links e DMs sem ações mantêm menu nativo. Corrigido fechamento prematuro por rolagem automática de foco, encontrado pelo teste.

@@ -449,6 +449,12 @@ function scheduleMessageDelete(message){if(pendingMessageDeletes.has(message.id)
   if(mine||isAdm())tools.append(el('button',{className:'dg',textContent:'Excluir',onclick:()=>scheduleMessageDelete(m)}));
  d.append(ava(n),el('div',{style:'min-width:0'},...(reply?[el('div',{className:'muted',textContent:'↳ '+(names[reply.user_id]||'?')+': '+reply.content.slice(0,90)})]:[]),el('div',{},el('b',{textContent:(m.pinned?'📌 ':'')+n}),el('small',{textContent:new Date(m.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})+((m.edited||m.edited_at)?' (editada)':'')})),messageBodyNode(m)),tools);d.onclick=e=>{if(e.target.tagName!=='BUTTON')d.classList.toggle('sel')};return d}
 async function textView(c){
+  const pageSize=60;
+  const historyButton=el('button',{textContent:'Carregar mensagens anteriores'});
+  const historyStatus=el('span',{className:'muted',role:'status'});
+  const history=el('div',{className:'chat-history',hidden:true},historyButton,historyStatus);
+  const searchButton=el('button',{className:'icon-button',title:'Buscar mensagens carregadas',ariaLabel:'Buscar mensagens carregadas',onclick:()=>openChannelMessageSearch(messages,box)},Icon('search',18));
+  const chatTools=el('div',{className:'chat-tools'},history,searchButton);
   const loading=el('div',{className:'loading-stack',role:'status',ariaLabel:'Carregando mensagens'},...Skeleton('message',5)),box=el('div',{id:'msgs'},el('div',{className:'chat-welcome'},el('span',{className:'welcome-symbol',textContent:'#'}),el('h2',{textContent:'Boas-vindas a #'+c.name+'!'}),el('p',{textContent:'Este é o começo da conversa neste canal.'})),loading),jump=el('button',{className:'unread-jump',textContent:'Ir para não lidas',hidden:true}),inp=el('input',{placeholder:'Mensagem em #'+c.name,maxLength:2000});
   restoreDraft(inp,'channel:'+c.id);
  let sending=false,replyTarget=null,lastSentAt=0;const picker=createAttachmentPicker(),messages=new Map(),replyBar=el('div',{className:'muted',hidden:true,style:'padding:4px 10px'}),ctx={messages,reply:m=>{replyTarget=m;replyBar.hidden=false;replyBar.textContent='Respondendo a '+(names[m.user_id]||'?')+' — clique para cancelar';inp.focus()}};replyBar.onclick=()=>{replyTarget=null;replyBar.hidden=true};
@@ -458,14 +464,73 @@ async function textView(c){
  finally{sending=false;inp.disabled=false;inp.focus()}};
  inp.onkeydown=e=>{if(e.key==='Enter')send()};
  const emo=el('div',{id:'emo',hidden:true},...['😀','😂','😍','😎','🤔','😭','👍','👏','🔥','🎉','❤️','😮','🙏','💀','👀','✨','🎮','🍕'].map(x=>el('button',{textContent:x,onclick:()=>{inp.value+=x;inp.focus();emo.hidden=true}})));
-  $('#view').replaceChildren(box,jump,replyBar,el('div',{id:'comp'},emo,picker.chip,picker.input,picker.button,el('button',{textContent:'😊',title:'Emojis',ariaLabel:'Abrir emojis',onclick:()=>emo.hidden=!emo.hidden}),inp,el('button',{className:'pri',textContent:'Enviar',onclick:send})));
-   const[messageResult,readAt]=await Promise.all([sb.from('messages').select('*').eq('channel_id',c.id).order('created_at',{ascending:false}).limit(60),getReadAt(c.id)]),data=messageResult.data;
-  if(ch!==c)return;loading.remove();if(messageResult.error){box.append(ErrorState('Mensagens indisponíveis','Não foi possível carregar este canal.',()=>textView(c)));return}const ordered=(data||[]).reverse();ordered.forEach(m=>messages.set(m.id,m));let unreadNode=null;for(const m of ordered){if(!unreadNode&&readAt&&m.user_id!==me.id&&new Date(m.created_at)>new Date(readAt)){unreadNode=el('div',{className:'unread-line',textContent:'Novas mensagens'});box.append(unreadNode)}box.append(msgNode(m,ctx))}if(!data?.length)box.append(EmptyState('✦','Nenhuma mensagem','Comece a conversa neste canal.',{label:'Escrever mensagem',run:()=>inp.focus()}));jump.hidden=!unreadNode;jump.onclick=()=>unreadNode?.scrollIntoView({block:'center'});if(!restoreConversationScroll(box,'channel:'+c.id)&&!unreadNode)box.scrollTop=box.scrollHeight;box.addEventListener('scroll',()=>{if(box.scrollHeight-box.scrollTop-box.clientHeight<50){markChannelRead(c.id);jump.hidden=true;unreadNode?.remove();unreadNode=null}},{passive:true});
+  $('#view').replaceChildren(chatTools,box,jump,replyBar,el('div',{id:'comp'},emo,picker.chip,picker.input,picker.button,el('button',{textContent:'😊',title:'Emojis',ariaLabel:'Abrir emojis',onclick:()=>emo.hidden=!emo.hidden}),inp,el('button',{className:'pri',textContent:'Enviar',onclick:send})));
+  const historyQuery=()=>sb.from('messages').select('*').eq('channel_id',c.id)
+   .order('created_at',{ascending:false}).order('id',{ascending:false}).limit(pageSize);
+  const [messageResult,readAt]=await Promise.all([historyQuery(),getReadAt(c.id)]);
+  const data=messageResult.data;
+  if(ch!==c||!box.isConnected)return;loading.remove();if(messageResult.error){box.append(ErrorState('Mensagens indisponíveis','Não foi possível carregar este canal.',()=>textView(c)));return}const ordered=(data||[]).slice().reverse();ordered.forEach(m=>messages.set(m.id,m));let unreadNode=null;for(const m of ordered){if(!unreadNode&&readAt&&m.user_id!==me.id&&new Date(m.created_at)>new Date(readAt)){unreadNode=el('div',{className:'unread-line',textContent:'Novas mensagens'});box.append(unreadNode)}box.append(msgNode(m,ctx))}if(!data?.length)box.append(EmptyState('✦','Nenhuma mensagem','Comece a conversa neste canal.',{label:'Escrever mensagem',run:()=>inp.focus()}));jump.hidden=!unreadNode;jump.onclick=()=>unreadNode?.scrollIntoView({block:'center'});if(!restoreConversationScroll(box,'channel:'+c.id)&&!unreadNode)box.scrollTop=box.scrollHeight;box.addEventListener('scroll',()=>{if(box.scrollHeight-box.scrollTop-box.clientHeight<50){markChannelRead(c.id);jump.hidden=true;unreadNode?.remove();unreadNode=null}},{passive:true});
+  const welcome=box.querySelector('.chat-welcome');
+  let cursor=data?.at(-1), browsingHistory=false;
+  function offerHistory(){history.hidden=false;welcome.hidden=true}
+  if(data?.length===pageSize)offerHistory();
+  historyButton.onclick=async()=>{
+   if(!cursor||historyButton.disabled)return;
+   browsingHistory=true;
+   historyButton.disabled=true;
+   historyStatus.textContent='Carregando…';
+   try{
+    const {id,created_at:timestamp}=cursor;
+    if(!/^[0-9a-f-]{36}$/i.test(id)||!/^\d{4}-\d{2}-\d{2}T[\d:.+-]+Z?$/.test(timestamp))throw new Error('Invalid history cursor');
+    const {data:older,error}=await historyQuery().or('created_at.lt.'+timestamp+',and(created_at.eq.'+timestamp+',id.lt.'+id+')');
+    if(error)throw error;
+    if(!box.isConnected||ch!==c)return;
+    const boxTop=box.getBoundingClientRect().top;
+    const anchor=[...box.children].find(node=>!node.hidden&&node.getBoundingClientRect().bottom>boxTop);
+    const before=anchor?anchor.getBoundingClientRect().top-boxTop:0;
+    const fresh=older.filter(message=>!messages.has(message.id)).reverse();
+    fresh.forEach(message=>messages.set(message.id,message));
+    welcome.after(...fresh.map(message=>msgNode(message,ctx)));
+    cursor=older.at(-1);
+    historyButton.hidden=older.length<pageSize;
+    historyStatus.textContent=historyButton.hidden?'Início do histórico':fresh.length+' mensagens carregadas';
+    if(anchor)box.scrollTop+=anchor.getBoundingClientRect().top-box.getBoundingClientRect().top-before;
+   }catch{historyStatus.textContent='Não foi possível carregar. Tente novamente.'}
+   finally{historyButton.disabled=false}
+  };
  rt=sb.channel('m'+c.id).on('postgres_changes',{event:'*',schema:'public',table:'messages',filter:'channel_id=eq.'+c.id},p=>{
-   if(p.eventType==='INSERT'){const atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<70;messages.set(p.new.id,p.new);if(!atBottom&&p.new.user_id!==me.id&&!unreadNode){unreadNode=el('div',{className:'unread-line',textContent:'Novas mensagens'});box.append(unreadNode);jump.hidden=false}box.append(msgNode(p.new,ctx));while(box.querySelectorAll('.msg').length>70)box.querySelector('.msg').remove();if(atBottom){box.scrollTop=box.scrollHeight;markChannelRead(c.id)}
+   if(!box.isConnected||ch!==c)return;
+   if(p.eventType==='INSERT'){if(messages.has(p.new.id))return;const atBottom=box.scrollHeight-box.scrollTop-box.clientHeight<70;messages.set(p.new.id,p.new);if(!atBottom&&p.new.user_id!==me.id&&!unreadNode){unreadNode=el('div',{className:'unread-line',textContent:'Novas mensagens'});box.append(unreadNode);jump.hidden=false}box.append(msgNode(p.new,ctx));if(!browsingHistory&&messages.size>70){
+    const oldest=box.querySelector('.msg');messages.delete(oldest.id.slice(1));oldest.remove();
+    cursor=messages.get(box.querySelector('.msg').id.slice(1));offerHistory();
+   }if(atBottom){box.scrollTop=box.scrollHeight;markChannelRead(c.id)}
    }
-  if(p.eventType==='UPDATE'){messages.set(p.new.id,p.new);document.getElementById('m'+p.new.id)?.replaceWith(msgNode(p.new,ctx))}
+  if(p.eventType==='UPDATE'&&messages.has(p.new.id)){messages.set(p.new.id,p.new);document.getElementById('m'+p.new.id)?.replaceWith(msgNode(p.new,ctx))}
   if(p.eventType==='DELETE'){messages.delete(p.old.id);document.getElementById('m'+p.old.id)?.remove()}}).subscribe(s=>{if(s==='CHANNEL_ERROR'||s==='TIMED_OUT')note('Reconectando o chat…')})}
+function openChannelMessageSearch(messages,box){
+ const dialog=el('dialog',{className:'quick-navigation',ariaLabel:'Buscar no canal'});
+ const input=el('input',{type:'search',placeholder:'Texto nas mensagens carregadas',ariaLabel:'Texto da mensagem'});
+ const pinned=el('input',{type:'checkbox'});
+ const results=el('div',{className:'chat-search-results'});
+ const status=el('p',{className:'muted',role:'status'});
+ const render=()=>{
+  const query=input.value.trim().toLocaleLowerCase('pt-BR');
+  const matched=[...messages.values()].filter(message=>(!pinned.checked||message.pinned)&&
+   (message.content||'').toLocaleLowerCase('pt-BR').includes(query));
+  status.textContent=matched.length?Math.min(30,matched.length)+' de '+matched.length+' resultados':'Nenhum resultado nas mensagens carregadas.';
+  results.replaceChildren(...matched.sort((a,b)=>Date.parse(b.created_at)-Date.parse(a.created_at)).slice(0,30).map(message=>
+   el('button',{textContent:message.content.slice(0,160),onclick:()=>{
+    dialog.close();
+    const row=document.getElementById('m'+message.id);
+    if(row&&box.contains(row)){row.scrollIntoView({block:'center'});row.focus({preventScroll:true})}
+   }})));
+ };
+ input.oninput=render;pinned.onchange=render;
+ dialog.append(el('div',{className:'quick-heading'},el('strong',{textContent:'Buscar no canal'}),el('button',{textContent:'×',ariaLabel:'Fechar busca',onclick:()=>dialog.close()})),
+  input,el('label',{className:'chat-search-pinned'},pinned,' Apenas fixadas'),status,results);
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+ document.body.append(dialog);dialog.showModal();input.focus();render();
+}
 // ---------- voz, vídeo e tela (LiveKit) ----------
 let voiceChannel=null,voiceServer=null,voiceStage=null,ownerCallStartedAt=0,ownerUsageLastTick=0,ownerUsageSessionSeconds=0,ownerUsageStoredSeconds=0,ownerUsageLastSave=0,ownerUsageTimer=null;
 function parkVoice(){if(!voiceStage)return;if(document.fullscreenElement&&voiceStage.contains(document.fullscreenElement))document.exitFullscreen().catch(()=>{});voiceStage.querySelectorAll('.fullscreen-fallback').forEach(t=>t.classList.remove('fullscreen-fallback'));let parking=document.getElementById('voice-parking');if(!parking){parking=el('div',{id:'voice-parking',hidden:true});document.body.append(parking)}parking.append(voiceStage)}
@@ -478,7 +543,7 @@ function saveOwnerServerUsage(){if(!ownerServerTimerEnabled())return;try{localSt
 function tickOwnerServerTimer(forceSave=false){if(!ownerServerTimerEnabled()||!ownerUsageLastTick)return;const now=Date.now(),participants=Math.max(1,room?room.remoteParticipants.size+1:1),elapsed=Math.max(0,(now-ownerUsageLastTick)/1000);ownerUsageSessionSeconds+=elapsed*participants;ownerUsageLastTick=now;if(forceSave||now-ownerUsageLastSave>=15000)saveOwnerServerUsage();const time=document.getElementById('owner-call-time'),usage=document.getElementById('owner-server-usage');if(time)time.textContent='Sua chamada: '+formatCallTime(now-ownerCallStartedAt);if(usage){const month=ownerUsageStoredSeconds+ownerUsageSessionSeconds,remaining=Math.max(0,5000-month/60);usage.textContent='Estimativa local: '+formatParticipantMinutes(month)+' min-part. usados • '+remaining.toLocaleString('pt-BR',{maximumFractionDigits:1})+' restantes'}}
 function startOwnerServerTimer(){clearInterval(ownerUsageTimer);if(!ownerServerTimerEnabled())return;ownerCallStartedAt=ownerUsageLastTick=ownerUsageLastSave=Date.now();ownerUsageSessionSeconds=0;try{ownerUsageStoredSeconds=Math.max(0,Number(localStorage.getItem(ownerUsageKey()))||0)}catch{ownerUsageStoredSeconds=0}ownerUsageTimer=setInterval(tickOwnerServerTimer,1000);tickOwnerServerTimer()}
 function stopOwnerServerTimer(){if(ownerUsageLastTick)tickOwnerServerTimer(true);clearInterval(ownerUsageTimer);ownerUsageTimer=null;ownerCallStartedAt=ownerUsageLastTick=ownerUsageSessionSeconds=ownerUsageStoredSeconds=ownerUsageLastSave=0}
-function updateVoiceDock(){let dock=document.getElementById('voice-dock');if(!dock){dock=el('aside',{id:'voice-dock',className:'voice-dock',ariaLabel:'Sua chamada ativa',role:'status',ariaLive:'polite'});document.body.append(dock)}dock.hidden=!voiceChannel;if(!voiceChannel){dock.dataset.signature='';return}const currentChannel=voiceChannel,currentServer=voiceServer,participantCount=room?room.remoteParticipants.size+1:0;
+function updateVoiceDock(){let dock=document.getElementById('voice-dock');if(!dock){dock=el('aside',{id:'voice-dock',className:'voice-dock',ariaLabel:'Sua chamada ativa',role:'status',ariaLive:'polite'});$('#view').after(dock)}dock.hidden=!voiceChannel;if(!voiceChannel){dock.dataset.signature='';return}const currentChannel=voiceChannel,currentServer=voiceServer,participantCount=room?room.remoteParticipants.size+1:0;
  const signature=[joining,currentChannel.id,currentChannel.name,currentChannel.private,room?.localParticipant.isMicrophoneEnabled,room?.localParticipant.isCameraEnabled,room?.canPlaybackAudio,participantCount].join('|');if(dock.dataset.signature===signature)return;dock.dataset.signature=signature;
  dock.replaceChildren(el('strong',{textContent:joining?'Conectando à voz…':'Voz conectada'}),el('p',{textContent:currentChannel.name+' / '+(currentServer?.name||'')}),el('small',{textContent:participantCount?participantCount+' na chamada':'Preparando chamada'}),...(ownerServerTimerEnabled()?[el('div',{className:'owner-server-timer',title:'Estimativa calculada neste aparelho. Confira o painel do LiveKit para o consumo oficial.'},el('small',{id:'owner-call-time',textContent:ownerCallStartedAt?'Sua chamada: '+formatCallTime(Date.now()-ownerCallStartedAt):'Sua chamada: preparando…'}),el('small',{id:'owner-server-usage',textContent:'Estimativa local do limite mensal de 5.000 min-part.'}))]:[]),el('small',{id:'call-ping',textContent:pingMs===null?'Ping: —':'Ping: '+pingMs+' ms',title:'Tempo de ida e volta da conexão de mídia'}),el('div',{className:'voice-dock-actions'},
 el('button',{textContent:'Voltar à call',onclick:async()=>{if(currentChannel.private){showPrivateCall(currentChannel.peer,currentChannel.callSignalId);return}if(srv?.id!==currentServer?.id)await pickSrv(currentServer);if(voiceChannel?.id===currentChannel.id)pickCh(currentChannel);shut()}}),
@@ -788,7 +853,7 @@ let userSettings=mergeSettings(),settingsAvailable=true,outputVolume=1,callSound
 let devicePreferences={input:'',output:'',camera:'',facingMode:'user'};
 try{devicePreferences={input:'',output:'',camera:'',facingMode:'user',...JSON.parse(localStorage.getItem('roda-devices')||'{}')};vol=JSON.parse(localStorage.getItem('roda-participant-volumes')||'{}');userSettings.appearance.compact=localStorage.getItem('roda-compact')==='true';userSettings.voice.outputVolume=Math.min(1,Math.max(0,Number(localStorage.getItem('roda-output')??1)));userSettings.voice.callSounds=localStorage.getItem('roda-call-sounds')!=='false'}catch{}
 function applySettings(){
- const a=userSettings.appearance,v=userSettings.voice,isLight=a.theme==='light'||(a.theme==='system'&&matchMedia('(prefers-color-scheme:light)').matches);document.body.classList.toggle('theme-light',isLight);document.querySelector('meta[name="theme-color"]')?.setAttribute('content',isLight?'#eef1f5':'#1a1a1e');if(nativeWindows&&window.chrome?.webview)try{window.chrome.webview.postMessage('RODA_THEME\t'+(isLight?'light':'dark'))}catch{}document.body.classList.toggle('compact',!!a.compact);document.body.classList.toggle('high-contrast',!!a.highContrast);document.body.classList.toggle('reduce-motion',!!a.reduceMotion);document.body.classList.toggle('hide-avatars',a.showAvatars===false);document.documentElement.style.setProperty('--chat-font',(Math.min(22,Math.max(12,Number(a.fontSize)||14)))+'px');outputVolume=Math.min(1,Math.max(0,Number(v.outputVolume)??1));callSounds=v.callSounds!==false;screenResolution=v.screenResolution==='720'?'720':'1080';screenFps=Number(v.screenFps)===60?60:30;if(room)draw();
+ const a=userSettings.appearance,v=userSettings.voice,isLight=a.theme==='light'||(a.theme==='system'&&matchMedia('(prefers-color-scheme:light)').matches);document.body.classList.toggle('theme-light',isLight);document.body.classList.toggle('theme-amoled',a.theme==='amoled');document.querySelector('meta[name="theme-color"]')?.setAttribute('content',isLight?'#eef1f5':a.theme==='amoled'?'#000000':'#1a1a1e');if(nativeWindows&&window.chrome?.webview)try{window.chrome.webview.postMessage('RODA_THEME\t'+(isLight?'light':'dark'))}catch{}document.body.classList.toggle('compact',!!a.compact);document.body.classList.toggle('high-contrast',!!a.highContrast);document.body.classList.toggle('reduce-motion',!!a.reduceMotion);document.body.classList.toggle('hide-avatars',a.showAvatars===false);document.documentElement.style.setProperty('--chat-font',(Math.min(22,Math.max(12,Number(a.fontSize)||14)))+'px');outputVolume=Math.min(1,Math.max(0,Number(v.outputVolume)??1));callSounds=v.callSounds!==false;screenResolution=v.screenResolution==='720'?'720':'1080';screenFps=Number(v.screenFps)===60?60:30;if(room)draw();
  try{localStorage.setItem('roda-compact',String(!!a.compact));localStorage.setItem('roda-output',String(outputVolume));localStorage.setItem('roda-call-sounds',String(callSounds));localStorage.setItem('roda-devices',JSON.stringify(devicePreferences))}catch{}
 }
 async function loadUserSettings(){
@@ -846,7 +911,7 @@ function openSettings(initialPage='account'){
   }else if(page==='profile'){
    body=el('div',{},el('div',{className:'settings-grid'},textField('Pronomes',profileDraft.pronouns,v=>profileDraft.pronouns=v,{max:40}),textField('Cor de destaque',profileDraft.accent_color,v=>profileDraft.accent_color=v,{type:'color'})),textField('Sobre mim',profileDraft.bio,v=>profileDraft.bio=v,{area:true,max:300,placeholder:'Conte um pouco sobre você'}),el('p',{textContent:'O perfil é sincronizado entre seus dispositivos.'}));
   }else if(page==='appearance'){
-   body=el('div',{},selectField('Tema',draft.appearance.theme,v=>draft.appearance.theme=v,[['dark','Escuro'],['light','Claro'],['system','Usar tema do sistema']]),selectField('Espaçamento das mensagens',String(draft.appearance.compact),v=>draft.appearance.compact=v==='true',[['false','Confortável'],['true','Compacto']]),el('label',{textContent:'Tamanho do texto do chat'}),el('input',{type:'range',min:12,max:22,value:draft.appearance.fontSize,oninput:e=>{draft.appearance.fontSize=Number(e.target.value);mark()}}),checkField('Alto contraste',draft.appearance.highContrast,v=>draft.appearance.highContrast=v),checkField('Mostrar avatares nas mensagens',draft.appearance.showAvatars,v=>draft.appearance.showAvatars=v));
+   body=el('div',{},selectField('Tema',draft.appearance.theme,v=>draft.appearance.theme=v,[['dark','Escuro'],['amoled','AMOLED'],['light','Claro'],['system','Usar tema do sistema']]),selectField('Espaçamento das mensagens',String(draft.appearance.compact),v=>draft.appearance.compact=v==='true',[['false','Confortável'],['true','Compacto']]),el('label',{textContent:'Tamanho do texto do chat'}),el('input',{type:'range',min:12,max:22,value:draft.appearance.fontSize,oninput:e=>{draft.appearance.fontSize=Number(e.target.value);mark()}}),checkField('Alto contraste',draft.appearance.highContrast,v=>draft.appearance.highContrast=v),checkField('Mostrar avatares nas mensagens',draft.appearance.showAvatars,v=>draft.appearance.showAvatars=v));
   }else if(page==='accessibility'){
    body=el('div',{},checkField('Reduzir movimentos e animações',draft.appearance.reduceMotion,v=>draft.appearance.reduceMotion=v),el('p',{textContent:'O Roda mantém foco visível, rótulos acessíveis e navegação por teclado. A tecla Esc fecha esta tela quando não há alterações pendentes.'}));
   }else if(page==='voice'){

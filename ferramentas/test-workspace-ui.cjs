@@ -2,8 +2,13 @@ const http = require('node:http');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
 const { chromium } = require('C:/Users/Honorio/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const root = path.resolve(__dirname, '..');
+const baseline=process.argv.includes('--baseline');
+const baselineAssets=baseline?new Map(['index.html','assets/styles/theme-roda-yellow.css'].map(file=>[
+  file,execFileSync('git',['show','d7b0219:'+file],{cwd:root})
+])):null;
 // Local fixture only: no authenticated session and no production API traffic.
 const server = http.createServer(async (req, res) => {
   try {
@@ -11,7 +16,8 @@ const server = http.createServer(async (req, res) => {
     const target = path.resolve(root, '.' + (pathname === '/' ? '/index.html' : decodeURIComponent(pathname)));
     if (!target.startsWith(root + path.sep)) throw Error('path');
     res.setHeader('Content-Type', ({'.html':'text/html','.css':'text/css','.js':'text/javascript','.svg':'image/svg+xml'})[path.extname(target)] || 'application/octet-stream');
-    res.end(await fs.readFile(target));
+    const relative=path.relative(root,target).split(path.sep).join('/');
+    res.end(baselineAssets?.get(relative) ?? await fs.readFile(target));
   } catch { res.writeHead(404).end(); }
 });
 (async () => {
@@ -116,6 +122,56 @@ const server = http.createServer(async (req, res) => {
       }
       await page.getByRole('button',{name:'Fechar configurações',exact:true}).click();
     }
+    await page.setViewportSize({width:1440,height:900});
+    const messages=Array.from({length:64},(_,i)=>({
+      id:'00000000-0000-4000-8000-'+String(64-i).padStart(12,'0'),
+      channel_id:'general',user_id:'fixture-user',created_at:'2026-12-01T00:00:00+00:00',
+      content:'Mensagem de histórico '+(64-i),pinned:i===63
+    }));
+    let historyRequests=0;
+    await page.route('**/rest/v1/messages?*',async route=>{
+      const params=new URL(route.request().url()).searchParams;
+      assert.equal(params.get('channel_id'),'eq.general');
+      historyRequests++;
+      if(historyRequests===2){
+        assert.equal(params.get('order'),'created_at.desc,id.desc');
+        assert.match(params.get('or'),/id\.lt\.00000000-0000-4000-8000-000000000005/);
+      }
+      await route.fulfill({json:historyRequests===1?messages.slice(0,60):messages.slice(60)});
+    });
+    await page.evaluate(()=>{
+      sb.channel=()=>({on(){return this},subscribe(){return this}});
+      parkVoice();ch=chs[0];names[me.id]=prof.username;drawChs();document.querySelector('#title').textContent='geral';return textView(ch);
+    });
+    assert.equal(await page.locator('#msgs .msg').count(),60);
+    assert.equal(historyRequests,1);
+    if(baseline){assert.equal(await page.getByRole('button',{name:'Carregar mensagens anteriores'}).count(),0);assert.deepEqual(errors,[]);return}
+    const historyButton=page.getByRole('button',{name:'Carregar mensagens anteriores'});
+    await page.locator('#msgs').evaluate(box=>{box.scrollTop=0});
+    const anchor=page.getByText('Mensagem de histórico 5',{exact:true});
+    const relativeAnchor=async()=>(await anchor.boundingBox()).y-(await page.locator('#msgs').boundingBox()).y;
+    const anchorBefore=await relativeAnchor();
+    const historyStarted=performance.now();
+    await historyButton.click();
+    await page.getByText('Início do histórico',{exact:true}).waitFor();
+    assert.equal(await page.locator('#msgs .msg').count(),64);
+    const anchorDelta=Math.abs(await relativeAnchor()-anchorBefore);
+    assert.ok(anchorDelta<=8,'Reading anchor shifted by '+anchorDelta+'px');
+    console.log('History fixture: 60 initial + 4 on demand in '+Math.round(performance.now()-historyStarted)+'ms; anchor shift '+anchorDelta+'px');
+    assert.equal(historyRequests,2);
+    await page.getByRole('button',{name:'Buscar mensagens carregadas'}).click();
+    await page.getByRole('checkbox',{name:'Apenas fixadas'}).check();
+    const pinnedResult=page.getByRole('button',{name:'Mensagem de histórico 1',exact:true});
+    assert.equal(await pinnedResult.count(),1);
+    await pinnedResult.click();
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'m00000000-0000-4000-8000-000000000001');
+    await page.evaluate(()=>{userSettings.appearance.theme='amoled';applySettings()});
+    assert.equal(await page.locator('body').evaluate(body=>getComputedStyle(body).backgroundColor),'rgb(0, 0, 0)');
+    await page.screenshot({path:path.join(root,'bin/workspace-amoled-history.png')});
+    await page.setViewportSize({width:390,height:844});
+    await page.locator('#comp').waitFor();
+    assert.ok(await page.evaluate(()=>document.querySelector('#comp').getBoundingClientRect().bottom<=document.querySelector('#voice-dock').getBoundingClientRect().top));
+    await page.screenshot({path:path.join(root,'bin/workspace-amoled-mobile.png'),animations:'disabled'});
     assert.deepEqual(errors,[]);
     console.log('PASS: isolated workspace fixture, settings and responsive layout; no real authentication/media tested');
   } finally {await browser.close();server.close();}
