@@ -6,9 +6,11 @@ const { execFileSync } = require('node:child_process');
 const { chromium } = require('C:/Users/Honorio/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const root = path.resolve(__dirname, '..');
 const baseline=process.argv.includes('--baseline');
-const baselineAssets=baseline?new Map(['index.html','assets/styles/theme-roda-yellow.css'].map(file=>[
-  file,execFileSync('git',['show','d7b0219:'+file],{cwd:root})
+const baselineAssets=baseline?new Map(['index.html','assets/styles/theme-roda-yellow.css','assets/message-menu.js'].map(file=>[
+  file,execFileSync('git',['show','97f8de9:'+file],{cwd:root})
 ])):null;
+const capture=process.argv.includes('--capture');
+const screenshotPath=name=>path.join(root,'bin',name+(baseline?'-before':'-after')+'.png');
 // Local fixture only: no authenticated session and no production API traffic.
 const server = http.createServer(async (req, res) => {
   try {
@@ -31,6 +33,10 @@ const server = http.createServer(async (req, res) => {
     });
     const errors=[];page.on('pageerror', error=>errors.push(error.message));
     await page.goto('http://127.0.0.1:41732/', {waitUntil:'networkidle'});
+    if(capture){
+      await fs.mkdir(path.join(root,'bin'),{recursive:true});
+      await page.screenshot({path:screenshotPath('roda-login')});
+    }
     await page.evaluate(() => {
       me={id:'fixture-user',email:'fixture@example.invalid'};
       prof={id:me.id,username:'Pessoa de teste',tag_number:1,status:'online'};
@@ -103,6 +109,36 @@ const server = http.createServer(async (req, res) => {
     await page.getByRole('button',{name:'Voltar à grade de participantes'}).click();
     assert.equal(await page.locator('#tiles.focus-mode').count(),0);
     assert.equal(await page.evaluate(()=>window.fixtureVideo===document.querySelector('#tiles video')),true);
+    await page.evaluate(()=>{
+      for(let i=1;i<=4;i++){
+        const identity='fixture-guest-'+i;
+        room.remoteParticipants.set(identity,{identity,name:'Convidado '+i,isMicrophoneEnabled:true,videoTrackPublications:new Map(),audioTrackPublications:new Map()});
+      }
+      draw();
+    });
+    if(capture)await page.screenshot({path:screenshotPath('roda-call')});
+    if(!baseline){
+      const videos=page.getByRole('button',{name:'Só vídeos',exact:true});
+      await videos.click();
+      assert.equal(await page.locator('#tiles>.tile:visible').count(),1);
+      await videos.click();
+      assert.equal(await page.locator('#tiles>.tile:visible').count(),6);
+      assert.equal(await page.evaluate(()=>window.fixtureVideo===document.querySelector('#tiles video')),true);
+      await page.evaluate(()=>{window.shareResult=confirmScreenShareWithAudio(room.localParticipant,{})});
+      await page.getByRole('dialog',{name:'Compartilhar tela com som'}).waitFor();
+      await page.keyboard.press('Escape');
+      assert.equal(await page.evaluate(()=>window.shareResult),false);
+      assert.deepEqual(await page.evaluate(async()=>{
+        const originalRoom=room,participant=room.localParticipant,steps=[];
+        let release;
+        participant.setScreenShareEnabled=async enabled=>{steps.push(enabled);if(enabled)await new Promise(resolve=>release=resolve)};
+        try{
+          const attempt=enableScreenShareWithAudio(participant,{});
+          room=null;release();
+          return {result:await attempt,steps};
+        }finally{room=originalRoom;delete participant.setScreenShareEnabled}
+      }),{result:false,steps:[true,false]});
+    }
     await page.evaluate(()=>{parkVoice();document.querySelector('#view').replaceChildren(document.createElement('p'));});
     assert.equal(await page.getByRole('button',{name:'Alternar câmera',exact:true}).isVisible(),true);
     await page.evaluate(()=>voiceView(voiceChannel));
@@ -145,7 +181,6 @@ const server = http.createServer(async (req, res) => {
     });
     assert.equal(await page.locator('#msgs .msg').count(),60);
     assert.equal(historyRequests,1);
-    if(baseline){assert.equal(await page.getByRole('button',{name:'Carregar mensagens anteriores'}).count(),0);assert.deepEqual(errors,[]);return}
     const historyButton=page.getByRole('button',{name:'Carregar mensagens anteriores'});
     await page.locator('#msgs').evaluate(box=>{box.scrollTop=0});
     const anchor=page.getByText('Mensagem de histórico 5',{exact:true});
@@ -168,10 +203,19 @@ const server = http.createServer(async (req, res) => {
     await page.evaluate(()=>{userSettings.appearance.theme='amoled';applySettings()});
     assert.equal(await page.locator('body').evaluate(body=>getComputedStyle(body).backgroundColor),'rgb(0, 0, 0)');
     await page.screenshot({path:path.join(root,'bin/workspace-amoled-history.png')});
+    if(capture)await page.screenshot({path:screenshotPath('roda-chat')});
     await page.setViewportSize({width:390,height:844});
     await page.locator('#comp').waitFor();
     assert.ok(await page.evaluate(()=>document.querySelector('#comp').getBoundingClientRect().bottom<=document.querySelector('#voice-dock').getBoundingClientRect().top));
     await page.screenshot({path:path.join(root,'bin/workspace-amoled-mobile.png'),animations:'disabled'});
+    if(capture)await page.screenshot({path:screenshotPath('roda-mobile'),animations:'disabled'});
+    if(!baseline){
+      const trigger=page.locator('#msgs .msg').first().getByRole('button',{name:'Mais ações da mensagem'});
+      await trigger.click();
+      assert.equal(await page.getByRole('menuitem',{name:'Responder',exact:true}).count(),1);
+      await page.keyboard.press('Escape');
+      assert.equal(await trigger.evaluate(button=>button===document.activeElement),true);
+    }
     assert.deepEqual(errors,[]);
     console.log('PASS: isolated workspace fixture, settings and responsive layout; no real authentication/media tested');
   } finally {await browser.close();server.close();}

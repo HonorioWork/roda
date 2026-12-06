@@ -447,7 +447,7 @@ function scheduleMessageDelete(message){if(pendingMessageDeletes.has(message.id)
  if(mine)tools.append(el('button',{textContent:'Editar',onclick:async()=>{const v=await ask('Editar mensagem',[{label:'Mensagem',value:m.content,max:2000}]);if(v&&v[0])await sb.from('messages').update({content:v[0],edited:true,edited_at:new Date().toISOString()}).eq('id',m.id)}}));
  if(isAdm())tools.append(el('button',{textContent:m.pinned?'Desafixar':'Fixar',onclick:()=>sb.from('messages').update({pinned:!m.pinned}).eq('id',m.id)}));
   if(mine||isAdm())tools.append(el('button',{className:'dg',textContent:'Excluir',onclick:()=>scheduleMessageDelete(m)}));
- d.append(ava(n),el('div',{style:'min-width:0'},...(reply?[el('div',{className:'muted',textContent:'↳ '+(names[reply.user_id]||'?')+': '+reply.content.slice(0,90)})]:[]),el('div',{},el('b',{textContent:(m.pinned?'📌 ':'')+n}),el('small',{textContent:new Date(m.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})+((m.edited||m.edited_at)?' (editada)':'')})),messageBodyNode(m)),tools);d.onclick=e=>{if(e.target.tagName!=='BUTTON')d.classList.toggle('sel')};return d}
+ d.append(ava(n),el('div',{style:'min-width:0'},...(reply?[el('div',{className:'muted',textContent:'↳ '+(names[reply.user_id]||'?')+': '+reply.content.slice(0,90)})]:[]),el('div',{},el('b',{textContent:(m.pinned?'📌 ':'')+n}),el('small',{textContent:new Date(m.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})+((m.edited||m.edited_at)?' (editada)':'')})),messageBodyNode(m)),tools,el('button',{className:'message-menu-trigger',textContent:'⋯',ariaLabel:'Mais ações da mensagem',ariaHasPopup:'menu'}));d.onclick=e=>{if(e.target.tagName!=='BUTTON')d.classList.toggle('sel')};return d}
 async function textView(c){
   const pageSize=60;
   const historyButton=el('button',{textContent:'Carregar mensagens anteriores'});
@@ -600,6 +600,7 @@ addEventListener('pageshow',()=>{mobileCallBackgrounded=false;recoverMobileCallS
 addEventListener('focus',()=>{if(!document.hidden)recoverMobileCallSession()});
 addEventListener('online',()=>recoverMobileCallSession());
 async function leaveVoice(){
+ closeScreenAudioHelp();
  const floatingVideo=document.pictureInPictureElement;if(floatingVideo&&voiceStage?.contains(floatingVideo))try{document.exitPictureInPicture().catch(()=>{})}catch{}
  clearMobileCallSession();endCallServices();
  voiceAttempt++;joining=false;const old=room,signalId=voiceChannel?.private?voiceChannel.callSignalId:null;room=null;voiceChannel=null;voiceServer=null;if(voiceStage?.parentElement?.id==='voice-parking')voiceStage.remove();voiceStage=null;updateVoiceDock();renderCallPeople();
@@ -626,35 +627,61 @@ function screenShareCaptureOptions(preset){
  const withAudio=userSettings.voice.shareAudio!==false;
  return {audio:withAudio?{autoGainControl:false,echoCancellation:false,noiseSuppression:false,channelCount:{ideal:2},restrictOwnAudio:true}:false,systemAudio:withAudio?'include':'exclude',suppressLocalAudioPlayback:false,surfaceSwitching:'include',selfBrowserSurface:'exclude',preferCurrentTab:false,video:{displaySurface:'monitor'},resolution:preset.resolution}
 }
-function closeScreenAudioHelp(){document.querySelector('#screen-audio-help')?.remove()}
+function closeScreenAudioHelp(){
+ const help=document.querySelector('#screen-audio-help');
+ if(help?.open)help.close();
+ help?.remove();
+}
 function screenAudioSteps(){return [
- 'Para vídeo, jogo ou programa: escolha Tela inteira e ative Compartilhar áudio do sistema.',
- 'Para vídeo em site: escolha a aba do navegador e ative Compartilhar áudio da guia.',
- 'Evite escolher somente uma janela: o Windows normalmente não oferece o som nessa opção.'
+ 'Para sites, procure a opção de áudio da aba.',
+ 'Para programas ou jogos, procure a opção de áudio do sistema.',
+ 'Se a opção de som não aparecer, tente outra fonte ou compartilhe só a imagem.'
 ]}
 function confirmScreenShareWithAudio(participant,preset){
- return new Promise(resolve=>{closeScreenAudioHelp();const backdrop=el('div',{id:'screen-audio-help',className:'screen-audio-help'}),card=el('div',{className:'card screen-audio-card'}),cancel=()=>{backdrop.remove();resolve(false)},start=el('button',{className:'pri',textContent:'Escolher tela com som'});
-  start.onclick=async()=>{start.disabled=true;backdrop.remove();try{await enableScreenShareWithAudio(participant,preset);resolve(true)}catch(error){if(error?.name!=='NotAllowedError')toast('Não foi possível compartilhar: '+(error?.message||'erro desconhecido'));resolve(false)}};
-  card.append(el('h2',{textContent:'Compartilhar tela com som'}),el('p',{textContent:'Na próxima janela, escolha o que será transmitido e ligue a opção de áudio antes de confirmar.'}),el('ol',{},...screenAudioSteps().map(text=>el('li',{textContent:text}))),el('div',{className:'screen-audio-example'},el('span',{textContent:'✓'}),el('div',{},el('strong',{textContent:'Compartilhar áudio'}),el('small',{textContent:'Esta opção precisa ficar marcada na janela do Windows ou navegador.'}))),el('div',{className:'home-actions'},el('button',{textContent:'Cancelar',onclick:cancel}),start));backdrop.onclick=event=>{if(event.target===backdrop)cancel()};backdrop.append(card);document.body.append(backdrop)
+ return new Promise(resolve=>{
+  closeScreenAudioHelp();
+  const dialog=el('dialog',{id:'screen-audio-help',className:'screen-share-dialog',ariaLabel:'Compartilhar tela com som'});
+  const start=el('button',{className:'pri',textContent:'Escolher fonte'});
+  let started=false;
+  dialog.addEventListener('close',()=>{dialog.remove();if(!started)resolve(false)},{once:true});
+  start.onclick=async()=>{
+   started=true;dialog.close();
+   try{resolve(await enableScreenShareWithAudio(participant,preset))}
+   catch(error){if(error?.name!=='NotAllowedError'&&room?.localParticipant===participant)toast('Não foi possível compartilhar: '+(error?.message||'erro desconhecido'));resolve(false)}
+  };
+  dialog.append(el('div',{className:'share-heading'},Icon('screen',24),el('h2',{textContent:'Compartilhar tela com som'})),
+   el('p',{textContent:'O sistema abre o seletor de abas, janelas ou telas disponíveis. Marque a opção de áudio se ela aparecer.'}),
+   el('ul',{},...screenAudioSteps().map(text=>el('li',{textContent:text}))),
+   el('div',{className:'home-actions'},el('button',{textContent:'Cancelar',onclick:()=>dialog.close()}),start));
+  document.body.append(dialog);dialog.showModal();
  })
 }
 function showScreenAudioHelp(participant,preset){
  closeScreenAudioHelp();const backdrop=el('div',{id:'screen-audio-help',className:'screen-audio-help'}),card=el('div',{className:'card screen-audio-card'}),close=()=>backdrop.remove(),retry=el('button',{className:'pri',textContent:'Compartilhar novamente com som'});
- retry.onclick=async()=>{retry.disabled=true;close();try{await participant.setScreenShareEnabled(false);await enableScreenShareWithAudio(participant,preset)}catch(error){toast('Não foi possível refazer o compartilhamento: '+(error?.message||'erro desconhecido'))}};
+ retry.onclick=async()=>{retry.disabled=true;close();try{await participant.setScreenShareEnabled(false);if(room?.localParticipant===participant)await confirmScreenShareWithAudio(participant,preset)}catch(error){toast('Não foi possível refazer o compartilhamento: '+(error?.message||'erro desconhecido'))}};
  card.append(el('h2',{textContent:'A tela foi compartilhada sem áudio'}),el('p',{textContent:'O vídeo entrou, mas o Windows ou navegador não entregou uma faixa de som ao Roda.'}),el('ol',{},...screenAudioSteps().map(text=>el('li',{textContent:text}))),el('div',{className:'home-actions'},el('button',{textContent:'Continuar sem som',onclick:close}),retry));backdrop.append(card);document.body.append(backdrop)
 }
 async function waitForScreenAudio(participant,timeout=3500){const started=Date.now();do{const publication=screenAudioPublication(participant);if(publication?.track)return publication;await new Promise(resolve=>setTimeout(resolve,200))}while(Date.now()-started<timeout);return null}
 async function enableScreenShareWithAudio(participant,preset){
- toast('Ative Compartilhar áudio antes de confirmar.');
+ const activeRoom=room;
+ if(activeRoom?.localParticipant!==participant)return false;
  const audioPreset=LivekitClient.AudioPresets?.musicHighQualityStereo||LivekitClient.AudioPresets?.musicStereo||LivekitClient.AudioPresets?.music;
  await participant.setScreenShareEnabled(true,screenShareCaptureOptions(preset),{screenShareEncoding:preset.encoding,audioPreset,forceStereo:true,dtx:false});
+ if(room!==activeRoom){await participant.setScreenShareEnabled(false);return false}
+ if(!participant.isScreenShareEnabled)return false;
  const audioPublication=await waitForScreenAudio(participant);
+ if(room!==activeRoom||!participant.isScreenShareEnabled)return false;
  if(audioPublication?.track){note('Tela compartilhada com áudio.');toast('Tela e áudio compartilhados.');return true}
  note('Tela compartilhada sem áudio. Compartilhe novamente e marque o áudio do sistema.');showScreenAudioHelp(participant,preset);return false
 }
 async function toggleScreenShare(participant,preset){
  if(participant.isScreenShareEnabled){closeScreenAudioHelp();await participant.setScreenShareEnabled(false);note('Compartilhamento encerrado.');return}
- if(userSettings.voice.shareAudio===false){await participant.setScreenShareEnabled(true,screenShareCaptureOptions(preset),{screenShareEncoding:preset.encoding});return}
+ if(userSettings.voice.shareAudio===false){
+  const activeRoom=room;
+  await participant.setScreenShareEnabled(true,screenShareCaptureOptions(preset),{screenShareEncoding:preset.encoding});
+  if(room!==activeRoom)await participant.setScreenShareEnabled(false);
+  return
+ }
  await confirmScreenShareWithAudio(participant,preset)
 }
 async function join(c){
@@ -791,16 +818,19 @@ function draw(){
  const resolution=voiceStage.querySelector('#screen-resolution');if(resolution)resolution.disabled=q.isScreenShareEnabled;
  let audio=voiceStage.querySelector('.remote-audio');if(!audio){audio=el('div',{className:'remote-audio',hidden:true});voiceStage.append(audio)}
  const wanted=new Set(),audioWanted=new Set();
+ const existingTiles=new Map([...T.children].map(tile=>[tile.dataset.key,tile]));
+ const existingAudio=new Map([...audio.children].map(element=>[element.dataset.key,element]));
  for(const p of [q,...room.remoteParticipants.values()]){
   const identity=p.identity||'local',pubs=[...p.videoTrackPublications.values()].filter(x=>x.track&&!x.isMuted);
   for(const v of pubs.length?pubs:[null]){
    const key=identity+':'+(v?.trackSid||v?.source||'avatar');wanted.add(key);
-   let t=[...T.children].find(t=>t.dataset.key===key);
+   let t=existingTiles.get(key);
    if(!t){
     t=el('div',{className:'tile',onclick:e=>{if(!e.target.closest('button,input,label'))focusCallTile(t)},ondblclick:e=>{if(!e.target.closest('button,input,label'))toggleTileFullscreen(t)}});
      t.addEventListener('pointermove',()=>revealTileControls(t));t.addEventListener('focusin',()=>revealTileControls(t,3500));
     t.dataset.key=key;T.append(t);
    }
+   t.classList.toggle('has-video',!!v);
    const label=(p.name||'?')+(p.isLocal?' (você)':'')+(v?(v.source===L.Track.Source.ScreenShare?' · Tela':' · Câmera'):'');
    const isScreenShare=v?.source===L.Track.Source.ScreenShare;t.dataset.label=label;t.classList.toggle('sp',!!p.isSpeaking);t.classList.toggle('screen-share-tile',isScreenShare);if(isScreenShare&&t.dataset.screenControlsReady!=='1'){t.dataset.screenControlsReady='1';revealTileControls(t,2600)}else if(!isScreenShare){delete t.dataset.screenControlsReady;t.classList.remove('controls-visible');clearTimeout(t._controlsTimer)}
    if(t._videoTrack!==v?.track){
@@ -830,7 +860,7 @@ function draw(){
   }
   if(!p.isLocal)for(const pub of p.audioTrackPublications.values()){
    if(!pub.track)continue;const key=identity+':'+(pub.trackSid||pub.source);audioWanted.add(key);
-   let element=[...audio.children].find(a=>a.dataset.key===key);
+   let element=existingAudio.get(key);
    if(element&&element._track!==pub.track){element._track.detach(element);releaseRemoteAudioElement(element);element.remove();element=null}
    const volumeKey=audioVolumeKey(identity,pub.source),value=getAudioVolume(identity,pub.source);
    if(!element){element=pub.track.attach();element.autoplay=true;element.playsInline=true;element.dataset.key=key;element.dataset.identity=identity;element._track=pub.track;audio.append(element);if(devicePreferences.output&&element.setSinkId)element.setSinkId(devicePreferences.output).catch(()=>{});Promise.resolve(room?.startAudio?.()).then(()=>element.play?.()).catch(()=>note('Clique em Ativar áudio para ouvir a transmissão.'))}
@@ -840,6 +870,18 @@ function draw(){
  for(const t of [...T.children])if(!wanted.has(t.dataset.key)){if(t._videoTrack)t._videoTrack.detach(t._videoElement);const viewer=document.querySelector('#media-viewer');if(viewer&&viewer.dataset.mediaKey===t.dataset.key)viewer.close();t.remove()}
  for(const a of [...audio.children])if(!audioWanted.has(a.dataset.key)){a._track.detach(a);releaseRemoteAudioElement(a);a.remove()}
  T.classList.toggle('has-screen-share',!!T.querySelector('.screen-share-tile'));
+ T.classList.toggle('dense-call-grid',wanted.size>=5);
+ const controls=voiceStage.querySelector('#ctl');
+ let filter=controls?.querySelector('#call-videos-only');
+ if(controls&&!filter){
+  filter=el('button',{id:'call-videos-only',className:'cb',textContent:'Só vídeos',ariaPressed:'false',onclick:()=>{
+   const enabled=T.classList.toggle('videos-only');
+   if(enabled&&T.querySelector('.big:not(.has-video)'))voiceStage.querySelector('#call-grid')?.click();
+   filter.setAttribute('aria-pressed',String(enabled));
+  }});
+  controls.prepend(filter);
+ }
+ if(filter)filter.hidden=!T.querySelector('.has-video');
  T.classList.toggle('focus-mode',!!T.querySelector('.tile.big'));
  let grid=voiceStage.querySelector('#call-grid');if(!grid){grid=el('button',{id:'call-grid',className:'cb',title:'Voltar à grade de participantes',ariaLabel:'Voltar à grade de participantes',textContent:'Grade',onclick:()=>{T.querySelectorAll('.big').forEach(tile=>tile.classList.remove('big'));T.querySelectorAll('.tile-focus').forEach(button=>button.setAttribute('aria-pressed','false'));T.classList.remove('focus-mode');grid.hidden=true}});voiceStage.querySelector('#ctl')?.prepend(grid)}grid.hidden=!T.classList.contains('focus-mode');
  syncFullscreenButtons();

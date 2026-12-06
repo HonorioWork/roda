@@ -1,10 +1,10 @@
 (() => {
  let menu=null,origin=null;
  const close=(restore=false)=>{menu?.remove();menu=null;if(restore&&origin?.isConnected)origin.focus();origin=null};
- const open=(message,x,y)=>{
+ const open=(message,x,y,trigger=message)=>{
   const actions=[...message.querySelectorAll('.tools button')].filter(button=>!button.disabled&&!button.hidden);
   if(!actions.length)return;
-  close();origin=message;
+  close();origin=trigger;
   menu=el('div',{className:'message-context-menu',role:'menu',ariaLabel:'Ações da mensagem'});
   menu.append(...actions.map(action=>el('button',{role:'menuitem',className:action.classList.contains('dg')?'dg':'',textContent:action.textContent,onclick:()=>{close(true);if(message.isConnected)action.click()}})));
   document.body.append(menu);
@@ -20,6 +20,12 @@
    buttons[event.key==='Home'?0:event.key==='End'?buttons.length-1:(index+(event.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus();
   };
  };
+ document.addEventListener('click',event=>{
+  const trigger=event.target.closest('.message-menu-trigger');
+  if(!trigger)return;
+  const rect=trigger.getBoundingClientRect();
+  open(trigger.closest('.msg'),rect.right-180,rect.bottom,trigger);
+ });
  document.addEventListener('contextmenu',event=>{
   const message=event.target.closest('.msg');
   if(!message||!message.querySelector('.tools button')||event.target.closest('input,textarea,a')||getSelection()?.toString())return;
