@@ -157,17 +157,15 @@ const nativeWindows=new URLSearchParams(location.search).get('app')==='windows';
 if(nativeWindows)document.documentElement.classList.add('native-windows');
 const windowsAppMatch=navigator.userAgent.match(/RodaWindows\/([\d.]+)/i),nativeVersion=windowsAppMatch?.[1]||null;
 let nativeWindowHidden=false;
-const nativeParkedImages=new Set(),nativePausedVideoPublications=new Set();
+const nativeParkedImages=new Set();
 function setNativeBackgroundMemory(hidden){
  if(!nativeWindows)return;nativeWindowHidden=hidden;
  if(hidden){
   document.querySelector('#media-viewer')?.close();const prejoin=document.querySelector('#prejoin');if(prejoin)prejoin.dispatchEvent(new Event('cancel',{cancelable:true}));
   document.querySelectorAll('.device-preview').forEach(video=>{try{video.srcObject?.getTracks?.().forEach(track=>track.stop());video.srcObject=null;video.hidden=true}catch{}});
   document.querySelectorAll('.message-attachment img').forEach(image=>{if(!image.src)return;image.dataset.rodaMemorySrc=image.currentSrc||image.src;nativeParkedImages.add(image);image.removeAttribute('src')});
-  for(const participant of room?.remoteParticipants?.values?.()||[])for(const publication of participant.videoTrackPublications.values())if(publication.isSubscribed&&publication.setSubscribed){nativePausedVideoPublications.add(publication);try{Promise.resolve(publication.setSubscribed(false)).catch(()=>{})}catch{}}
  }else{
   for(const image of nativeParkedImages)if(image.isConnected&&image.dataset.rodaMemorySrc){image.src=image.dataset.rodaMemorySrc;delete image.dataset.rodaMemorySrc}nativeParkedImages.clear();
-  for(const publication of nativePausedVideoPublications)try{Promise.resolve(publication.setSubscribed(true)).catch(()=>{})}catch{}nativePausedVideoPublications.clear()
  }
 }
 if(nativeWindows&&window.chrome?.webview)try{window.chrome.webview.addEventListener('message',event=>{if(event.data==='RODA_BACKGROUND')setNativeBackgroundMemory(true);if(event.data==='RODA_FOREGROUND')setNativeBackgroundMemory(false)})}catch{}
