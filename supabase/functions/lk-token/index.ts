@@ -23,7 +23,12 @@ Deno.serve(async (request: Request) => {
     if (!authorization?.startsWith("Bearer ")) return json({ error: "Entre na sua conta para usar a voz." }, 401);
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
-    const supabaseKey = Deno.env.get("SUPABASE_ANON_KEY");
+    let supabaseKey = Deno.env.get("SUPABASE_ANON_KEY");
+    if (!supabaseKey) {
+      try {
+        supabaseKey = JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") || "{}").default;
+      } catch { /* configuração padrão ausente */ }
+    }
     if (!supabaseUrl || !supabaseKey) return json({ error: "A função de voz está sem a configuração do Supabase." }, 503);
 
     const supabase = createClient(supabaseUrl, supabaseKey, {

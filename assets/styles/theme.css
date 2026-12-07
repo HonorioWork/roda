@@ -320,3 +320,5 @@ a{color:var(--color-accent)}
  html.native-windows #chn{width:244px}
  html.native-windows .home-layout{grid-template-columns:minmax(0,1fr) 270px}
 }
+
+.role-edit-form:not([hidden]){display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin-block:14px}.role-edit-form label{display:grid;gap:6px}.role-edit-form input[type=color]{min-width:44px;min-height:36px;padding:3px}.role-manager-row{flex-wrap:wrap}

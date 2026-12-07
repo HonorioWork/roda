@@ -67,6 +67,22 @@ const server = http.createServer(async (req, res) => {
     await page.getByRole('menuitem',{name:'Responder',exact:true}).click();
     assert.equal(await page.evaluate(()=>window.fixtureReply),true);
     await page.evaluate(()=>document.querySelector('#mmenu-test').remove());
+    if(!baseline&&!process.argv.includes('--performance')){
+      let downloads=0;
+      await page.route('**/storage/v1/object/**',async route=>{
+        assert.equal(route.request().method(),'GET');
+        assert.ok(!route.request().url().includes('/sign/'));
+        downloads++;
+        await route.fulfill({contentType:'image/png',body:await fs.readFile(path.join(root,'icons','icon-192.png'))});
+      });
+      await page.evaluate(()=>document.querySelector('#view').append(attachmentNode({
+        attachment_path:'fixture/image.png',attachment_type:'image/png',attachment_name:'Imagem fictícia',attachment_size:68
+      })));
+      await page.waitForFunction(()=>document.querySelector('.message-attachment img')?.naturalWidth===192);
+      assert.equal(downloads,1);
+      await page.evaluate(()=>document.querySelector('.message-attachment').remove());
+      await page.unroute('**/storage/v1/object/**');
+    }
     const before=await session.send('Performance.getMetrics');
     const durations=await page.evaluate(() => {
       const values=[];
@@ -77,6 +93,15 @@ const server = http.createServer(async (req, res) => {
     const metric=(data,name)=>data.metrics.find(m=>m.name===name)?.value;
     console.log(JSON.stringify({settingsMedianMs:durations[10],settingsP95Ms:durations[19],taskCpuMs:(metric(after,'TaskDuration')-metric(before,'TaskDuration'))*1000,jsHeapMiB:metric(after,'JSHeapUsedSize')/1048576,loadMs:await page.evaluate(()=>performance.getEntriesByType('navigation')[0].loadEventEnd)},null,2));
     if(process.argv.includes('--performance')){
+      const historyBuildMs=await page.evaluate(()=>{
+        const timings=[];
+        for(let trial=0;trial<7;trial++){
+          const start=performance.now();
+          for(let index=0;index<240;index++)msgNode({id:'bench'+index,user_id:'another-user',content:'Mensagem de teste',created_at:'2026-12-07T17:00:00Z'});
+          timings.push(performance.now()-start);
+        }
+        return timings.sort((a,b)=>a-b)[3];
+      });
       const timing=await page.evaluate(()=>{
         const nav=performance.getEntriesByType('navigation')[0];
         return {domInteractiveMs:nav.domInteractive,domContentLoadedMs:nav.domContentLoadedEventEnd,
@@ -87,7 +112,7 @@ const server = http.createServer(async (req, res) => {
       const pids=processInfo.map(process=>process.id).filter(Number.isSafeInteger).join(',');
       const workingSet=execFileSync('powershell.exe',['-NoProfile','-Command',
         '(Get-Process -Id '+pids+' -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum'],{encoding:'utf8'}).trim();
-      console.log(JSON.stringify({...timing,browserWorkingSetSumMiB:Number(workingSet)/1048576}));
+      console.log(JSON.stringify({...timing,historyBuildMs,browserWorkingSetSumMiB:Number(workingSet)/1048576}));
       assert.deepEqual(errors,[]);return;
     }
     await fs.mkdir(path.join(root,'bin'),{recursive:true});
@@ -413,10 +438,41 @@ const server = http.createServer(async (req, res) => {
     assert.equal(await page.locator('#comp').isVisible(),true);
     assert.ok(await page.evaluate(()=>document.querySelector('#comp').getBoundingClientRect().bottom<=document.querySelector('#voice-dock').getBoundingClientRect().top));
     if(capture)await page.screenshot({path:screenshotPath('roda-dm-mobile'),animations:'disabled'});
+    if(capture){
+      await page.evaluate(()=>{
+        const previous=mem[0].role;
+        mem[0].role='admin';
+        roles=[{id:'fixture-role',name:'Convidados',color:3461995,position:1}];
+        manageRoles();
+        mem[0].role=previous;
+      });
+      const closeRoles=page.locator('.role-dialog button').filter({hasText:'×'});
+      await page.screenshot({path:screenshotPath('roda-beta-cargos'),animations:'disabled'});
+      await closeRoles.click();
+    }
+
     if(!baseline){
       await page.evaluate(()=>{stopSocial();window.fixtureDM.hooks[0].handler({new:{sender_id:'11111111-1111-4111-8111-111111111111',recipient_id:me.id}})});
       assert.equal(await page.evaluate(()=>window.fixtureDM.removed),true);
       await page.setViewportSize({width:1440,height:900});
+      await page.evaluate(()=>{
+        mem[0].role='admin';
+        roles=[{id:'fixture-role',name:'Convidados',color:3461995,position:1}];
+        manageRoles();
+      });
+      await page.route('**/rest/v1/roles?*',async route=>{
+        if(route.request().method()!=='PATCH')return route.fallback();
+        const payload=route.request().postDataJSON();
+        assert.deepEqual(payload,{name:'Organização',color:0x2679af});
+        await route.fulfill({json:{id:'fixture-role',position:1,...payload}});
+      });
+      await page.getByRole('button',{name:'Editar Convidados'}).click();
+      await page.getByRole('textbox',{name:'Nome do cargo'}).fill('Organização');
+      await page.getByLabel('Cor do cargo').fill('#2679af');
+      await page.getByRole('button',{name:'Salvar cargo'}).click();
+      await page.getByRole('button',{name:'Editar Organização'}).waitFor();
+      if(capture)await page.screenshot({path:screenshotPath('roda-beta-cargo-editado'),animations:'disabled'});
+      await page.getByRole('button',{name:'Fechar cargos'}).click();
       const catA='fixture-category-a',catB='fixture-category-b';
       await page.route('**/rest/v1/channels?*',async route=>{
         const params=new URL(route.request().url()).searchParams;

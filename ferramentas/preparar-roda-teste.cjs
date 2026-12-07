@@ -1,6 +1,6 @@
 const fs=require('node:fs');
 const path=require('node:path');
-const {createHash}=require('node:crypto');
+const {createHash,randomUUID}=require('node:crypto');
 const root=path.resolve(__dirname,'..');
 const html=fs.readFileSync(path.join(root,'index.html'),'utf8');
 const match=html.match(/const CFG=\{URL:"([^"]+)",KEY:"([^"]+)"\};/);
@@ -25,14 +25,44 @@ if(betaOrigin&&(betaOrigin.protocol!=='https:'||betaOrigin.username||betaOrigin.
 const target=path.join(root,'bin');
 fs.mkdirSync(target,{recursive:true});
 const output=fs.mkdtempSync(path.join(target,'roda-teste-'));
+const web=path.join(output,'web');
+const setup=path.join(output,'configuracao');
+fs.mkdirSync(web);
+fs.mkdirSync(setup);
+const build=randomUUID();
 const config=JSON.stringify({URL:url.origin,KEY:key}).replace(/</g,'\\u003c');
 const testHtml=html.replace(match[0],'const CFG='+config+';')
  .replace('<title>Roda</title>','<title>Roda — teste isolado</title>')
  .replace('</head>','<style>#install-app,#install-auth,#windows-download,.download-more{display:none!important}</style></head>')
  .replace("navigator.serviceWorker.register('./sw.js').catch(()=>{})","Promise.resolve()");
-fs.writeFileSync(path.join(output,'index.html'),testHtml);
-for(const file of ['assets','icons','manifest.webmanifest'])fs.cpSync(path.join(root,file),path.join(output,file),{recursive:true});
+fs.writeFileSync(path.join(web,'index.html'),testHtml);
+for(const file of ['assets','icons','manifest.webmanifest'])fs.cpSync(path.join(root,file),path.join(web,file),{recursive:true});
 fs.copyFileSync(path.join(root,'docs','ROTEIRO_CHAMADAS.md'),path.join(output,'ROTEIRO_CHAMADAS.md'));
+const migrationDir=path.join(root,'supabase','migrations');
+const migrations=fs.readdirSync(migrationDir).filter(file=>/^\d+_.+\.sql$/.test(file)).sort();
+if(!migrations.length)throw new Error('Migrações ausentes.');
+const migrationSql=migrations.map(file=>{
+ const sql=fs.readFileSync(path.join(migrationDir,file),'utf8').trim();
+ // Preserve inner PL/pgSQL blocks and combine the explicit outer transaction wrappers.
+ const body=/^begin;\s*$/im.test(sql)&&/\bcommit;$/i.test(sql)?
+  sql.replace(/^begin;\s*$/im,'').replace(/\bcommit;$/i,''):sql;
+ return '-- '+file+'\n'+body.trim();
+});
+const guard=[
+ 'begin;',
+ 'do $roda_beta$',
+ 'begin',
+ " if to_regclass('public.profiles') is not null or to_regclass('public.servers') is not null then",
+ "  raise exception 'Instale o RODA Beta somente em um projeto Supabase vazio.';",
+ ' end if;',
+ 'end;',
+ '$roda_beta$;'
+].join('\n');
+fs.writeFileSync(path.join(setup,'instalar-beta-vazio.sql'),
+ [guard,...migrationSql,'commit;',''].join('\n\n'));
+fs.copyFileSync(path.join(root,'supabase','functions','lk-token','index.ts'),path.join(setup,'lk-token.ts'));
+fs.writeFileSync(path.join(web,'roda-beta.json'),JSON.stringify({build,supabase:url.origin},null,2)+'\n');
+fs.writeFileSync(path.join(output,'pacote-beta.json'),JSON.stringify({build,web:betaOrigin?.origin||null,supabase:url.origin},null,2)+'\n');
 if(betaOrigin){
  const profile=createHash('sha256').update(betaOrigin.origin).digest('hex').slice(0,12);
  const launch=[

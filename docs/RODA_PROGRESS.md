@@ -20,6 +20,14 @@ Impacto: restaura assinaturas ao ativar janela. Sem alteração de captura, qual
 - Impacto: vídeo ativo em segundo plano pode consumir mais recursos do que o cancelamento forçado. Prioridade: estabilidade. Reversão pelo commit desta etapa, sem banco ou infraestrutura.
 - Teste ferramentas/test-background-media.cjs executa o handler real com objetos de teste: não cancela vídeo, não reassina sala antiga, restaura imagens e permite ciclos repetidos. Não é teste real de chamada.
 
+## Ativação do Beta e experiência de comunidades
+
+- O gerador entrega web separada da configuração local, SQL transacional de instalação em projeto vazio, fonte lk-token, manifesto e atalho Edge isolado. O verificador HTTPS compara o build e o projeto Supabase esperado. ROTEIRO_CHAMADAS.md reúne os cinco passos, com Supabase Free, LiveKit Build e Pages Direct Upload, custos e limites oficiais. Nenhum serviço externo criado. Faltam provisionamento autorizado e duas contas fictícias para as chamadas reais.
+- Cargos: criação e edição de nome/cor no gerenciador, cor também visível junto ao nome do cargo dos membros. A migração 20261207010000_role_assignment_scope.sql cria troca atômica, mantém as políticas de administração e impede novas atribuições a cargos ou membros de outro servidor. Restrições NOT VALID preservam dados legados. A interface precisa da migração para atribuir cargos e preserva o valor anterior se a troca falhar. Hierarquia de autoridade, herança, permissões detalhadas, saneamento de dados legados e auditoria de alterações seguem pendentes.
+- Anexos: 20261207020000_message_files_no_sign.sql bloqueia novas assinaturas de anexos por usuários autenticados no bucket de mensagens. Prévia e download usam a sessão. No Windows, a prévia é buscada novamente ao restaurar a janela. Validar a integração Storage/CDN com o cliente novo em conjunto antes de qualquer publicação. Cópias baixadas, links emitidos anteriormente e cache existente têm vida própria. Revisão de voz segue com falhas visíveis e botão manual. Uma alteração fora do cliente ainda não dispara remoção automática.
+- Renderização: canais e DMs reutilizam o formatador de horários. Em três rodadas alternadas no Edge, a mediana de montagem de 240 linhas fictícias fora do DOM passou de 21,6 para 5,9 ms. A soma de memória residente dos processos foi 532,49 → 522,42 MiB e pode contar páginas compartilhadas mais de uma vez. Medida localizada, sem validação de ganho de RAM total, FPS, rolagem ou mídia. Virtualização segue pendente.
+- Testes: instalação do pacote e recusa de reinstalação em PGlite, com serviços auxiliares representados por fixtures e pgcrypto omitido só no teste. Políticas e funções verificadas com membros, administradores e servidores fictícios. Verificador web testado com respostas simuladas. Capturas do gerenciador em bin/roda-beta-cargos-before.png, bin/roda-beta-cargos-after.png e bin/roda-beta-cargo-editado-after.png. Sem publicação, aplicação de migrações em nuvem ou custos adicionais.
+
 ## RODA Beta — 9f14f47
 
 - Voz privada: revogar acesso pela interface ou tornar privado um canal ocupado solicita revisão ao lk-token. A função exige administrador do próprio servidor, verifica se o participante ainda tem acesso e solicita sua remoção pelo LiveKit. A ação manual permite repetir falhas. Tokens iniciais de canal duram 2 min e a função reconfirma acesso antes de entregar o token. O LiveKit Cloud recebe um corte explícito de revogação. Tokens já emitidos no servidor próprio podem funcionar até expirar e os tokens renovados seguem a validade do LiveKit. Mudanças diretas no banco ainda não disparam essa revisão.
@@ -85,16 +93,16 @@ Impacto: restaura assinaturas ao ativar janela. Sem alteração de captura, qual
 | Composição e Markdown | Parcial | Rascunhos multilinha, negrito, código em linha e blocos testados. Demais sintaxes, GIFs, enquetes e threads pendentes. |
 | Reações, menções e digitação | Ausente | Seletor de emojis é para composição. Reações persistentes, menções estruturadas e digitação não identificadas. |
 | Não lidas | Parcial | Marcadores de canais existentes. Cobertura e sincronização de DMs pendentes. |
-| Uploads e prévias | Parcial | Anexos e prévias de imagens existentes. Prévia de links e auditoria de Storage pendentes. |
+| Uploads e prévias | Parcial | Anexos com prévia autenticada e bloqueio de novas assinaturas testado em Postgres isolado. Validação Storage/CDN e prévia de links pendentes. |
 | Amizades, perfis e status | Existente | Solicitações, DMs individuais, avatar, bio e presença. Grupos privados ausentes. |
 | Servidores, categorias e organização | Parcial | Categorias personalizáveis e recolhíveis, ordenação e associação testadas localmente. Migração preparada. Ordem manual dentro da categoria pendente. |
 | Canais privados de texto e voz | Implementado e testado localmente | Acesso por membro, busca e anexos no banco. Emissão testada com dependências simuladas. Revisão ativa implementada para mudanças pela interface, aguardando LiveKit real. Herança, revogação automática fora da interface e limites de links pendentes. |
-| Cargos, convites e moderação | Parcial | Cargos, convites, denúncias e ações administrativas existentes. Paridade de permissões, auditoria de RLS e validação das políticas pendentes. |
+| Cargos, convites e moderação | Parcial | Nome e cor editáveis, troca atômica e escopo por servidor testado. Hierarquia, herança, convites avançados e registro de alterações pendentes. |
 | Aparência e navegação | Implementado e testado localmente | Claro, escuro e AMOLED, Ctrl+K, painéis ajustáveis, menu contextual por toque e superfícies compartilhadas. Revisão específica de perfis e notificações pendente. |
 | Voz, webcam, transmissão, PiP | Implementado em parte, aguardando teste real | Grade, foco, dispositivos, volumes, 480p/720p/1080p, 15 FPS, PiP e push-to-talk no desktop. Validação real requer duas sessões com mídia. |
 | Soundboard | Implementado, aguardando teste real | Efeitos padrão, favoritos locais por conta, prévia, volume, silenciamento e limites locais. Sons personalizados, permissões e limitação no servidor pendentes. |
 | Notificações, Windows e PWA | Parcial | Central, alertas e silenciamento local por canal ou servidor. Push e validação de segundo plano nos dispositivos pendentes. |
-| Beta web e Windows | Pacote preparado localmente | Atalho Edge com perfil próprio. Provisionamento, duas contas, mídia real e instalador nativo de teste pendentes. |
+| Beta web e Windows | Pacote preparado localmente | Pacote web separado do SQL, verificador HTTPS e atalho Edge. Provisionamento autorizado, duas contas, mídia real e instalador nativo de teste pendentes. |
 | Segurança, infraestrutura e recursos avançados | Pendente | E2EE, contingência externa e itens P2 do prompt mestre pendentes. Produção fora do ambiente de teste. |
 
 ### Registro anterior

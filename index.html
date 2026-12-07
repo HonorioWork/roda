@@ -160,14 +160,15 @@ if(nativeWindows)document.documentElement.classList.add('native-windows');
 const windowsAppMatch=navigator.userAgent.match(/RodaWindows\/([\d.]+)/i),nativeVersion=windowsAppMatch?.[1]||null;
 let nativeWindowHidden=false;
 const nativeParkedImages=new Set();
+const messageImageReloads=new WeakMap();
 function setNativeBackgroundMemory(hidden){
  if(!nativeWindows)return;nativeWindowHidden=hidden;
  if(hidden){
   document.querySelector('#media-viewer')?.close();const prejoin=document.querySelector('#prejoin');if(prejoin)prejoin.dispatchEvent(new Event('cancel',{cancelable:true}));
   document.querySelectorAll('.device-preview').forEach(video=>{try{video.srcObject?.getTracks?.().forEach(track=>track.stop());video.srcObject=null;video.hidden=true}catch{}});
-  document.querySelectorAll('.message-attachment img').forEach(image=>{if(!image.src)return;image.dataset.rodaMemorySrc=image.currentSrc||image.src;nativeParkedImages.add(image);image.removeAttribute('src')});
+  document.querySelectorAll('.message-attachment img').forEach(image=>{if(!image.src)return;nativeParkedImages.add(image);image.removeAttribute('src')});
  }else{
-  for(const image of nativeParkedImages)if(image.isConnected&&image.dataset.rodaMemorySrc){image.src=image.dataset.rodaMemorySrc;delete image.dataset.rodaMemorySrc}nativeParkedImages.clear();
+  for(const image of nativeParkedImages)if(image.isConnected)messageImageReloads.get(image)?.();nativeParkedImages.clear();
  }
 }
 if(nativeWindows&&window.chrome?.webview)try{window.chrome.webview.addEventListener('message',event=>{if(event.data==='RODA_BACKGROUND'){if(pushToTalk?.key)releasePushToTalk();setNativeBackgroundMemory(true)}if(event.data==='RODA_FOREGROUND')setNativeBackgroundMemory(false)})}catch{}
@@ -334,13 +335,92 @@ async function serverEditor(server){
 async function deleteServer(server,dialog){if(!server||server.owner!==me.id||!await confirmAction('Apagar servidor','Todas as mensagens, canais e membros deste servidor serão removidos. Esta ação não pode ser desfeita.',{confirmText:'Apagar servidor',typedText:server.name}))return;const{error}=await sb.from('servers').delete().eq('id',server.id).eq('owner',me.id);if(error)return toast('Não foi possível apagar. Somente o dono pode excluir o servidor.');if(voiceServer?.id===server.id)leaveVoice();dialog?.close();dialog?.remove();srv=null;toast('Servidor apagado');await loadServers()}
 async function deleteChannel(channel){if(!isAdm()||!await confirmAction('Excluir canal','O canal “'+channel.name+'” e seu conteúdo serão removidos permanentemente.',{confirmText:'Excluir canal'}))return;const{error}=await sb.from('channels').delete().eq('id',channel.id).eq('server_id',srv.id);if(error)return toast('Não foi possível excluir o canal.');toast('Canal excluído');await pickSrv(srv)}
 async function leaveServer(){if(!srv||srv.owner===me.id||!await confirmAction('Sair do servidor','Você precisará de um novo convite para entrar novamente em “'+srv.name+'”.',{confirmText:'Sair do servidor'}))return;const{error}=await sb.from('members').delete().eq('server_id',srv.id).eq('user_id',me.id);if(error)return toast('Não foi possível sair do servidor.');if(voiceServer?.id===srv.id)leaveVoice();srv=null;toast('Você saiu do servidor');await loadServers()}
-async function setMemberRole(userId,roleId){const removed=await sb.from('member_roles').delete().eq('server_id',srv.id).eq('user_id',userId);if(removed.error)return toast('Não foi possível alterar o cargo.');if(roleId){const{error}=await sb.from('member_roles').insert({server_id:srv.id,user_id:userId,role_id:roleId});if(error)return toast('Não foi possível atribuir o cargo.')}memberRoles=memberRoles.filter(item=>item.user_id!==userId);if(roleId)memberRoles.push({user_id:userId,role_id:roleId});drawMem();toast('Cargo atualizado')}
-async function manageRoles(){
+async function setMemberRole(userId,roleId,control){
+ const serverId=srv?.id,account=me?.id;
+ if(!isAdm()||!serverId)return;
+ control.disabled=true;
+ const stillHere=()=>srv?.id===serverId&&me?.id===account;
+ try{
+  const {error}=await sb.rpc('roda_set_member_role',{target_server:serverId,target_member:userId,target_role:roleId||null});
+  if(!stillHere())return;
+  if(error)throw error;
+  memberRoles=memberRoles.filter(item=>item.user_id!==userId);
+  if(roleId)memberRoles.push({user_id:userId,role_id:roleId});
+  drawMem();toast('Cargo atualizado');
+ }catch(error){
+  if(!stillHere())return;
+  control.value=memberRoles.find(item=>item.user_id===userId)?.role_id||'';
+  toast(error?.code==='PGRST202'?'Atualize o banco deste ambiente para alterar cargos com segurança.':'Não foi possível alterar o cargo.');
+ }finally{control.disabled=false}
+}
+function roleColor(role){
+ const color=Number(role?.color);
+ return '#'+(role?.color!=null&&Number.isInteger(color)&&color>=0&&color<=0xffffff?color:5793266).toString(16).padStart(6,'0');
+}
+function manageRoles(){
  if(!isAdm())return;
- const d=el('dialog',{className:'settings-dialog role-dialog'}),list=el('div',{className:'role-list'}),status=el('p',{className:'muted',role:'status'}),close=()=>{d.close();d.remove()};
- const render=()=>{const rows=roles.map(role=>el('div',{className:'role-manager-row'},el('i',{style:'background:#'+Number(role.color||5793266).toString(16).padStart(6,'0')}),el('b',{className:'truncate',textContent:role.name,title:role.name}),el('span',{className:'muted',textContent:memberRoles.filter(item=>item.role_id===role.id).length+' membro(s)'}),el('button',{className:'dg',textContent:'Excluir',onclick:async()=>{if(!await confirmAction('Excluir cargo','Remover o cargo “'+role.name+'” dos membros?',{confirmText:'Excluir cargo'}))return;const{error}=await sb.from('roles').delete().eq('id',role.id).eq('server_id',srv.id);if(error)return toast('Não foi possível excluir o cargo.');roles=roles.filter(item=>item.id!==role.id);memberRoles=memberRoles.filter(item=>item.role_id!==role.id);render();drawMem()}})));list.replaceChildren(...(rows.length?rows:[EmptyState('◆','Nenhum cargo personalizado','Crie um cargo para organizar os membros.')]))};
- const create=el('button',{className:'pri',textContent:'+ Criar cargo',onclick:async()=>{const values=await ask('Novo cargo',[{label:'Nome do cargo',max:32}],'Criar');if(!values?.[0])return;const{data,error}=await sb.from('roles').insert({server_id:srv.id,name:values[0],color:5793266,position:roles.length+1}).select('*').single();if(error||!data){status.textContent='Não foi possível criar o cargo.';return}roles.unshift(data);status.textContent='';render();drawMem()}});
- d.append(el('div',{className:'role-dialog-head'},el('div',{},el('h2',{textContent:'Cargos de '+srv.name}),el('p',{className:'muted',textContent:'Crie cargos e atribua-os aos membros do servidor.'})),el('button',{textContent:'×',ariaLabel:'Fechar',onclick:close})),create,status,list);d.addEventListener('cancel',event=>{event.preventDefault();close()});document.body.append(d);d.showModal();render()
+ const server=srv,account=me.id;
+ const dialog=el('dialog',{className:'settings-dialog role-dialog',ariaLabel:'Cargos de '+server.name});
+ const list=el('div',{className:'role-list'});
+ const status=el('p',{className:'muted',role:'status'});
+ const name=el('input',{type:'text',maxLength:32,required:true,ariaLabel:'Nome do cargo'});
+ const color=el('input',{type:'color',ariaLabel:'Cor do cargo'});
+ const save=el('button',{className:'pri',type:'submit',textContent:'Salvar cargo'});
+ const cancel=el('button',{type:'button',textContent:'Cancelar',onclick:()=>{form.hidden=true;create.focus()}});
+ const form=el('form',{className:'role-edit-form',hidden:true},
+  el('label',{},'Nome',name),el('label',{},'Cor',color),save,cancel);
+ const current=()=>srv?.id===server.id&&me?.id===account;
+ let editing,busy=false;
+ function edit(role){
+  if(busy)return;
+  editing=role;
+  name.value=role?.name||'';
+  color.value=roleColor(role);
+  status.textContent='';
+  form.hidden=false;
+  name.focus();
+ }
+ const create=el('button',{className:'pri',type:'button',textContent:'Criar cargo',onclick:()=>edit(null)});
+ function render(){
+  list.replaceChildren(...roles.map(role=>el('div',{className:'role-manager-row'},
+   el('i',{style:'background:'+roleColor(role),ariaHidden:'true'}),
+   el('b',{className:'truncate',textContent:role.name,title:role.name}),
+   el('span',{className:'muted',textContent:memberRoles.filter(item=>item.role_id===role.id).length+' membro(s)'}),
+   el('button',{type:'button',textContent:'Editar',ariaLabel:'Editar '+role.name,onclick:()=>edit(role)}),
+   el('button',{className:'dg',type:'button',textContent:'Excluir',ariaLabel:'Excluir '+role.name,onclick:async()=>{
+    if(busy||!await confirmAction('Excluir cargo','Remover o cargo “'+role.name+'” dos membros?',{confirmText:'Excluir cargo'})||!current())return;
+    const {error}=await sb.from('roles').delete().eq('id',role.id).eq('server_id',server.id);
+    if(!current())return;
+    if(error){status.textContent='Não foi possível excluir o cargo.';return}
+    roles=roles.filter(item=>item.id!==role.id);
+    memberRoles=memberRoles.filter(item=>item.role_id!==role.id);
+    if(editing?.id===role.id)form.hidden=true;
+    render();drawMem();
+   }}))));
+  if(!roles.length)list.append(EmptyState('◆','Nenhum cargo personalizado','Crie um cargo para organizar os membros.'));
+ }
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  if(busy||!current()||!name.value.trim())return;
+  busy=true;save.disabled=true;
+  const fields={name:name.value.trim(),color:parseInt(color.value.slice(1),16)};
+  try{
+   const query=editing?sb.from('roles').update(fields).eq('server_id',server.id).eq('id',editing.id):
+    sb.from('roles').insert({...fields,server_id:server.id,position:Math.max(0,...roles.map(role=>role.position))+1});
+   const {data,error}=await query.select('*').single();
+   if(!current())return;
+   if(error||!data)throw error;
+   roles=editing?roles.map(role=>role.id===data.id?data:role):[data,...roles];
+   form.hidden=true;
+   status.textContent='Cargo salvo.';
+   render();drawMem();create.focus();
+  }catch{if(current())status.textContent='Não foi possível salvar o cargo.'}
+  finally{busy=false;save.disabled=false}
+ };
+ dialog.append(el('div',{className:'role-dialog-head'},el('h2',{textContent:'Cargos de '+server.name}),
+  el('button',{type:'button',textContent:'×',ariaLabel:'Fechar cargos',onclick:()=>dialog.close()})),create,form,status,list);
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+ document.body.append(dialog);dialog.showModal();render();
 }
 
 function serverSettingsMenu(){
@@ -596,7 +676,7 @@ function drawChs(){if(viewMode!=='server'){homeSidebar();return}const b=$('#chn'
   ...(isAdm()?[el('button',{className:'row',textContent:'+  Novo canal',onclick:async()=>{const v=await ask('Novo canal',[{label:'Nome do canal',max:40},{label:'Tipo',opts:[['text','Texto'],['voice','Voz']]},...(categoriesReady?[{label:'Categoria',opts:categoryOptions()}]:[])],'Criar');if(!v||!v[0])return;
    const{error}=await sb.from('channels').insert({server_id:srv.id,name:v[0],kind:v[1],...(categoriesReady?{category_id:v[2]||null}:{})});error?toast(error.message):pickSrv(srv)}})]:[]),
    el('div',{style:'flex:1'}),el('div',{className:'me'},ava(prof.username,36),el('div',{className:'me-user'},el('b',{textContent:tagged(prof)}),st),el('button',{title:'Editar perfil',ariaLabel:'Editar perfil',onclick:editProfile},Icon('edit',17)),el('button',{className:'profile-settings',title:'Configurações',ariaLabel:'Configurações',onclick:openSettings},Icon('settings',18)),el('button',{title:'Sair da conta',textContent:'Sair',onclick:()=>sb.auth.signOut()})));renderCallPeople()}
-function drawMem(){const area=$('#mem'),groups=[['ADMINISTRAÇÃO',mem.filter(m=>m.role==='admin'||m.user_id===srv?.owner)],['MEMBROS',mem.filter(m=>m.role!=='admin'&&m.user_id!==srv?.owner)]];area.replaceChildren(el('b',{className:'member-panel-title',textContent:'Membros — '+mem.length}),...groups.flatMap(([title,items])=>items.length?[el('div',{className:'member-role-title',textContent:title+' — '+items.length}),...items.map(m=>{const n=m.profiles?.username||'?',label=m.profiles?tagged(m.profiles):n,assigned=roles.find(r=>r.id===memberRoles.find(item=>item.user_id===m.user_id)?.role_id),role=m.user_id===srv?.owner?'Dono':(assigned?.name||(m.role==='admin'?'Administrador':'Membro')),roleControl=isAdm()&&m.user_id!==srv?.owner?el('select',{className:'member-role-select',title:'Alterar cargo de '+n,ariaLabel:'Alterar cargo de '+n,onchange:event=>setMemberRole(m.user_id,event.target.value)},el('option',{value:'',textContent:'Sem cargo',selected:!assigned}),...roles.map(r=>el('option',{value:r.id,textContent:r.name,selected:r.id===assigned?.id}))):null;return el('div',{className:'mi'},el('div',{className:'avw'},ava(n,34),el('span',{className:'dot '+effectivePresenceStatus(m.user_id,m.profiles?.status)})),el('span',{className:'member-copy'},el('b',{className:'truncate',textContent:label,title:label}),el('small',{className:'member-role-badge '+(role!=='Membro'?'staff':''),textContent:role}),...(roleControl?[roleControl]:[])),...(m.user_id!==me.id?[el('button',{className:'report-button',textContent:'⚑',title:'Denunciar '+n,ariaLabel:'Denunciar perfil de '+n,onclick:()=>reportTarget('user',m.user_id,'perfil')})]:[]),...(isAdm()&&m.user_id!==me.id?[el('button',{className:'dg',textContent:'✕',title:'Remover membro',onclick:async()=>{if(await confirmAction('Remover membro','Remover '+n+' de “'+srv.name+'”?',{confirmText:'Remover membro'})){await sb.from('members').delete().eq('server_id',srv.id).eq('user_id',m.user_id);pickSrv(srv)}}})]:[]))})]:[]))}
+function drawMem(){const area=$('#mem'),groups=[['ADMINISTRAÇÃO',mem.filter(m=>m.role==='admin'||m.user_id===srv?.owner)],['MEMBROS',mem.filter(m=>m.role!=='admin'&&m.user_id!==srv?.owner)]];area.replaceChildren(el('b',{className:'member-panel-title',textContent:'Membros — '+mem.length}),...groups.flatMap(([title,items])=>items.length?[el('div',{className:'member-role-title',textContent:title+' — '+items.length}),...items.map(m=>{const n=m.profiles?.username||'?',label=m.profiles?tagged(m.profiles):n,assigned=roles.find(r=>r.id===memberRoles.find(item=>item.user_id===m.user_id)?.role_id),role=m.user_id===srv?.owner?'Dono':(assigned?.name||(m.role==='admin'?'Administrador':'Membro')),roleControl=isAdm()&&m.user_id!==srv?.owner?el('select',{className:'member-role-select',title:'Alterar cargo de '+n,ariaLabel:'Alterar cargo de '+n,onchange:event=>setMemberRole(m.user_id,event.target.value,event.target)},el('option',{value:'',textContent:'Sem cargo',selected:!assigned}),...roles.map(r=>el('option',{value:r.id,textContent:r.name,selected:r.id===assigned?.id}))):null;return el('div',{className:'mi'},el('div',{className:'avw'},ava(n,34),el('span',{className:'dot '+effectivePresenceStatus(m.user_id,m.profiles?.status)})),el('span',{className:'member-copy'},el('b',{className:'truncate',textContent:label,title:label}),el('small',{className:'member-role-badge '+(role!=='Membro'?'staff':''),textContent:role,...(assigned?{style:'border-inline-start:3px solid '+roleColor(assigned)}:{})}),...(roleControl?[roleControl]:[])),...(m.user_id!==me.id?[el('button',{className:'report-button',textContent:'⚑',title:'Denunciar '+n,ariaLabel:'Denunciar perfil de '+n,onclick:()=>reportTarget('user',m.user_id,'perfil')})]:[]),...(isAdm()&&m.user_id!==me.id?[el('button',{className:'dg',textContent:'✕',title:'Remover membro',onclick:async()=>{if(await confirmAction('Remover membro','Remover '+n+' de “'+srv.name+'”?',{confirmText:'Remover membro'})){await sb.from('members').delete().eq('server_id',srv.id).eq('user_id',m.user_id);pickSrv(srv)}}})]:[]))})]:[]))}
 const shut=()=>{$('#side').classList.remove('open');$('#mem').classList.remove('open');document.body.classList.remove('dw')};
 const dw=id=>{const e=$(id),o=!e.classList.contains('open');shut();e.classList.toggle('open',o);document.body.classList.toggle('dw',o)};
 $('#menu').onclick=()=>dw('#side');$('#mbtn').onclick=()=>dw('#mem');$('#veil').onclick=shut;
@@ -630,6 +710,13 @@ function pickCh(c){stopSocial();viewMode='server';parkVoice();if(rt){sb.removeCh
  },20000)
 }
 const pendingMessageDeletes=new Map();
+let chatTimeFormatter;
+function chatTime(value){
+ const date=new Date(value);
+ if(!Number.isFinite(date.getTime()))return date.toLocaleTimeString();
+ chatTimeFormatter??=new Intl.DateTimeFormat(undefined,{hour:'2-digit',minute:'2-digit'});
+ return chatTimeFormatter.format(date);
+}
 const MESSAGE_FILE_BUCKET='message-files',MAX_MESSAGE_FILE_SIZE=20*1024*1024;
 function formatFileSize(bytes){const value=Number(bytes)||0;if(value<1024)return value+' B';if(value<1024*1024)return (value/1024).toFixed(value<10240?1:0)+' KB';return (value/(1024*1024)).toFixed(value<10485760?1:0)+' MB'}
 function safeMessageFileName(name){return String(name||'arquivo').replace(/[^a-zA-Z0-9._-]+/g,'-').replace(/^-+|-+$/g,'').slice(-120)||'arquivo'}
@@ -669,16 +756,33 @@ function attachmentNode(message){
  };
  frame.append(download,el('small',{textContent:formatFileSize(message.attachment_size)}),status);
  if(isImage){
-  const image=el('img',{alt:'Imagem enviada: '+label});
+  const image=el('img',{alt:'Imagem enviada: '+label,hidden:true});
+  image.addEventListener('load',()=>{image.hidden=false});
+  let previewLoading=false;
   const preview=async()=>{
+   if(previewLoading||me?.id!==account||!frame.isConnected)return;
+   if(nativeWindows&&nativeWindowHidden){nativeParkedImages.add(image);return}
+   previewLoading=true;
    try{
-    const{data,error}=await sb.storage.from(MESSAGE_FILE_BUCKET).createSignedUrl(message.attachment_path,120);
-    if(error||!data?.signedUrl||me?.id!==account||!frame.isConnected)return;
-    if(nativeWindows&&nativeWindowHidden){image.dataset.rodaMemorySrc=data.signedUrl;nativeParkedImages.add(image)}
-    else image.src=data.signedUrl;
-    frame.prepend(image);
+    const{data,error}=await sb.storage.from(MESSAGE_FILE_BUCKET).download(message.attachment_path);
+    if(error||!data||me?.id!==account||!frame.isConnected)return;
+    if(nativeWindows&&nativeWindowHidden){nativeParkedImages.add(image);return}
+    const url=URL.createObjectURL(data);
+    const release=()=>{
+     clearTimeout(expiration);
+     image.removeEventListener('load',release);
+     image.removeEventListener('error',release);
+     URL.revokeObjectURL(url);
+    };
+    const expiration=setTimeout(release,30000);
+    image.addEventListener('load',release);
+    image.addEventListener('error',release);
+    image.src=url;
    }catch{/* O botão de download continua disponível. */}
+   finally{previewLoading=false}
   };
+  messageImageReloads.set(image,preview);
+  frame.prepend(image);
   const observer=new IntersectionObserver(entries=>{
    if(entries.some(entry=>entry.isIntersecting)){observer.disconnect();preview()}
    else if(!frame.isConnected)observer.disconnect();
@@ -718,7 +822,7 @@ function scheduleMessageDelete(message){if(pendingMessageDeletes.has(message.id)
  if(mine)tools.append(el('button',{textContent:'Editar',onclick:async()=>{const v=await ask('Editar mensagem',[{label:'Mensagem',value:m.content,max:2000}]);if(v&&v[0])await sb.from('messages').update({content:v[0],edited:true,edited_at:new Date().toISOString()}).eq('id',m.id)}}));
  if(isAdm())tools.append(el('button',{textContent:m.pinned?'Desafixar':'Fixar',onclick:()=>sb.from('messages').update({pinned:!m.pinned}).eq('id',m.id)}));
   if(mine||isAdm())tools.append(el('button',{className:'dg',textContent:'Excluir',onclick:()=>scheduleMessageDelete(m)}));
- d.append(ava(n),el('div',{style:'min-width:0'},...(reply?[el('div',{className:'muted',textContent:'↳ '+(names[reply.user_id]||'?')+': '+reply.content.slice(0,90)})]:[]),el('div',{},el('b',{textContent:(m.pinned?'📌 ':'')+n}),el('small',{textContent:new Date(m.created_at).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})+((m.edited||m.edited_at)?' (editada)':'')})),messageBodyNode(m)),tools,el('button',{className:'message-menu-trigger',textContent:'⋯',ariaLabel:'Mais ações da mensagem',ariaHasPopup:'menu'}));d.onclick=e=>{if(e.target.tagName!=='BUTTON')d.classList.toggle('sel')};return d}
+ d.append(ava(n),el('div',{style:'min-width:0'},...(reply?[el('div',{className:'muted',textContent:'↳ '+(names[reply.user_id]||'?')+': '+reply.content.slice(0,90)})]:[]),el('div',{},el('b',{textContent:(m.pinned?'📌 ':'')+n}),el('small',{textContent:chatTime(m.created_at)+((m.edited||m.edited_at)?' (editada)':'')})),messageBodyNode(m)),tools,el('button',{className:'message-menu-trigger',textContent:'⋯',ariaLabel:'Mais ações da mensagem',ariaHasPopup:'menu'}));d.onclick=e=>{if(e.target.tagName!=='BUTTON')d.classList.toggle('sel')};return d}
 async function textView(c){
   const pageSize=60;
   const historyButton=el('button',{textContent:'Carregar mensagens anteriores'});
@@ -1803,7 +1907,7 @@ async function openDM(peer){
    const previous=rows.get(message.id),signature=JSON.stringify(message);
    if(previous?.signature===signature)return previous.node;
    const author=message.sender_id===account?prof.username:peer.username;
-   const node=el('div',{id:'m'+message.id,className:'msg',tabIndex:-1},ava(author),el('div',{className:'message-copy'},el('b',{textContent:author}),el('small',{textContent:new Date(message.created_at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})}),messageBodyNode(message)));
+   const node=el('div',{id:'m'+message.id,className:'msg',tabIndex:-1},ava(author),el('div',{className:'message-copy'},el('b',{textContent:author}),el('small',{textContent:chatTime(message.created_at)}),messageBodyNode(message)));
    rows.set(message.id,{signature,node});return node;
   });
   if(!desired.length){box.replaceChildren(EmptyState('⌕','Comece a conversa','Envie a primeira mensagem para '+peer.username+'.'))}
