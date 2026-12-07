@@ -305,7 +305,69 @@ const server = http.createServer(async (req, res) => {
       }
       draw();
     });
-    if(capture)await page.screenshot({path:screenshotPath('roda-call')});
+    if(capture){
+      await page.evaluate(()=>{
+        const participants=[...room.remoteParticipants.values()];
+        const added=[];
+        const tracks=[];
+        const toolbar=document.querySelector('#ctl'),oldControls=[...toolbar.children];
+        if(typeof showCallControls==='function')showCallControls(room,voiceChannel,voiceStage);
+        function paintVideo(video,label,screen){
+          const canvas=document.createElement('canvas');
+          canvas.width=640;canvas.height=360;
+          const ctx=canvas.getContext('2d'),stream=canvas.captureStream(0);
+          tracks.push(stream.getVideoTracks()[0]);video.srcObject=stream;
+          ctx.fillStyle=screen?'#101820':'#28232d';ctx.fillRect(0,0,640,360);
+          ctx.fillStyle=screen?'#193847':'#534055';ctx.fillRect(32,32,576,296);
+          if(screen){
+            const colors=['#ffd000','#3bd6c6','#d178ff','#7897ff','#eb8676'];
+            colors.forEach((color,i)=>{ctx.fillStyle=color;ctx.fillRect(80+i*105,260-i*28,56,48+i*28)});
+          }else{
+            ctx.fillStyle='#e3b645';ctx.beginPath();ctx.arc(320,163,58,0,Math.PI*2);ctx.fill();
+            ctx.fillStyle='#1e1719';ctx.font='bold 49px system-ui';ctx.textAlign='center';ctx.fillText(label[0],320,179);
+          }
+          ctx.fillStyle='#fff';ctx.font='22px system-ui';ctx.textAlign='start';ctx.fillText(screen?'Tela de teste':'Câmera de teste',51,73);
+          stream.getVideoTracks()[0].requestFrame();
+          video.play().catch(()=>{});
+        }
+        const video=document.querySelector('.screen-share-tile video');
+        participants[0].isScreenShareEnabled=true;
+        paintVideo(video,'Tela',true);
+        for(const peer of participants.slice(1,5)){
+          const video=document.createElement('video'),key='camera-'+peer.identity;
+          const track={attach:()=>video,detach:()=>[]};
+          peer.isCameraEnabled=true;
+          peer.videoTrackPublications.set(key,{source:LivekitClient.Track.Source.Camera,trackSid:key,track});
+          added.push([peer,key]);paintVideo(video,peer.name,false);
+        }
+        participants[1].isSpeaking=true;draw();
+        window.cleanupVisualMedia=()=>{
+          tracks.forEach(track=>track.stop());video.srcObject=null;
+          for(const [peer,key] of added){peer.videoTrackPublications.delete(key);peer.isCameraEnabled=false}
+          participants[0].isScreenShareEnabled=false;
+          participants[1].isSpeaking=false;toolbar.replaceChildren(...oldControls);draw();
+        };
+      });
+      await page.waitForFunction(()=>[...document.querySelectorAll('#tiles video')].filter(video=>video.readyState>=2).length>=5);
+      await page.screenshot({path:screenshotPath('roda-call'),animations:'disabled'});
+      await page.setViewportSize({width:390,height:844});
+      if(!baseline){
+        const screen=await page.locator('.screen-share-tile').boundingBox();
+        const camera=await page.locator('.has-video:not(.screen-share-tile)').first().boundingBox();
+        assert.ok(screen.y+screen.height<=camera.y,'mobile reserves space above webcams for the active screen share');
+        const fps=page.getByRole('combobox',{name:'Quadros por segundo da transmissão'});
+        const resolution=page.getByRole('combobox',{name:'Resolução do compartilhamento'});
+        await resolution.selectOption('480');
+        assert.equal(await fps.locator('option[value="60"]').isDisabled(),true);
+        await fps.selectOption('15');assert.equal(await fps.inputValue(),'15');
+        await resolution.selectOption('1080');
+        assert.equal(await fps.locator('option[value="60"]').isDisabled(),false);
+        await fps.selectOption('30');
+      }
+      await page.screenshot({path:screenshotPath('roda-call-mobile'),animations:'disabled'});
+      await page.setViewportSize({width:1440,height:900});
+      await page.evaluate(()=>window.cleanupVisualMedia());
+    }
     if(!baseline){
       const videos=page.getByRole('button',{name:'Só vídeos',exact:true});
       await videos.click();
@@ -420,8 +482,8 @@ const server = http.createServer(async (req, res) => {
     await page.evaluate(()=>voiceView(voiceChannel));
     assert.equal(await page.evaluate(()=>window.fixtureVideo===document.querySelector('#tiles video')),true);
     await page.screenshot({path:path.join(root,'bin/workspace-call-ui.png')});
-    for(const width of [390,768,1280,1440]){
-      await page.setViewportSize({width,height:900});
+    for(const [width,height] of [[375,812],[390,844],[430,932],[768,900],[1280,720],[1366,768],[1920,1080],[844,390]]){
+      await page.setViewportSize({width,height});
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`overflow ${width}`);
       await page.evaluate(()=>openSettings('appearance'));
       assert.equal(await page.getByRole('dialog').isVisible(),true);
@@ -432,9 +494,21 @@ const server = http.createServer(async (req, res) => {
         await category.selectOption('appearance');
         await page.screenshot({path:path.join(root,'bin/workspace-mobile-settings.png')});
       }
+      if(capture&&width===1366)await page.screenshot({path:screenshotPath('roda-aparencia'),animations:'disabled'});
+      if(!baseline&&width===1366){
+        const AMOLED=page.getByRole('radio',{name:'AMOLED'});
+        await AMOLED.check();
+        assert.equal(await AMOLED.isChecked(),true);
+        await page.getByRole('button',{name:'Redefinir',exact:true}).click();
+      }
       await page.getByRole('button',{name:'Fechar configurações',exact:true}).click();
     }
     await page.setViewportSize({width:1440,height:900});
+    if(capture){
+      await page.evaluate(()=>openSettings('voice'));
+      await page.screenshot({path:screenshotPath('roda-voz-video'),animations:'disabled'});
+      await page.getByRole('button',{name:'Fechar configurações',exact:true}).click();
+    }
     const messages=Array.from({length:64},(_,i)=>({
       id:'00000000-0000-4000-8000-'+String(64-i).padStart(12,'0'),
       channel_id:'general',user_id:'fixture-user',created_at:'2026-12-01T12:00:00+00:00',
@@ -761,6 +835,7 @@ const server = http.createServer(async (req, res) => {
       assert.ok(await page.locator('#msgs .msg').count()<60);
       await page.locator('#msgs').evaluate(box=>{box.scrollTop=box.scrollHeight/2});
       await page.waitForFunction(()=>Number(document.querySelector('#msgs [role=listitem]').getAttribute('aria-posinset'))>15);
+      await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
       const stable=await page.locator('#msgs').evaluate(box=>{
         const boundary=box.getBoundingClientRect().top;
         const row=[...box.querySelectorAll('.msg')].find(node=>node.getBoundingClientRect().bottom>boundary);
@@ -773,7 +848,7 @@ const server = http.createServer(async (req, res) => {
       await page.evaluate(id=>window.fixtureDM.hooks[0].handler({new:{sender_id:id,recipient_id:me.id}}),peerId);
       await page.waitForFunction(()=>document.querySelector('#msgs [role=listitem]')?.getAttribute('aria-setsize')==='193');
       const now=await page.locator('#msgs').evaluate((box,id)=>document.getElementById(id).getBoundingClientRect().top-box.getBoundingClientRect().top,stable[0]);
-      assert.ok(Math.abs(now-stable[1])<5);
+      assert.ok(Math.abs(now-stable[1])<5,'Inserted message shifted the reading anchor by '+Math.abs(now-stable[1])+'px');
       await page.getByRole('button',{name:'Buscar no histórico da conversa'}).click();
       await page.getByLabel('Texto da mensagem').fill('arquivada');
       await page.getByRole('combobox',{name:'Autor',exact:true}).selectOption(peerId);
@@ -1129,6 +1204,19 @@ const server = http.createServer(async (req, res) => {
       },customId),1);
       if(capture)await page.screenshot({path:screenshotPath('roda-soundboard'),animations:'disabled'});
       await page.evaluate(()=>callSoundboard.close(room));
+    }
+    if(capture){
+      await page.evaluate(async()=>{
+        const original=fetchFriends;
+        const members=['Nina','Caio','Lia'];
+        fetchFriends=async()=>members.map((name,index)=>({
+          id:'visual-friend-'+index,status:'accepted',peer:{id:'visual-peer-'+index,username:name,tag_number:index+12},
+          commonServers:[srv].filter(Boolean)
+        }));
+        try{await showFriends()}finally{fetchFriends=original}
+      });
+      await page.getByText('Nina#0012',{exact:true}).last().waitFor();
+      await page.screenshot({path:screenshotPath('roda-amigos'),animations:'disabled'});
     }
     assert.deepEqual(errors,[]);
     console.log('PASS: isolated workspace fixture, settings and responsive layout; no real authentication/media tested');

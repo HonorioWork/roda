@@ -33,8 +33,10 @@ window.createHistoryWindow = function createHistoryWindow(box, rows, renderRow, 
   return Math.min(low,Math.max(0,entries.length-1));
  }
  function anchor(){
-  const index=indexAt(box.scrollTop);
-  return {id:entries[index]?.id,offset:box.scrollTop-offsets[index]};
+  const inset=Number.parseFloat(getComputedStyle(box).paddingTop)||0;
+  const position=box.scrollTop-inset;
+  const index=indexAt(position);
+  return {id:entries[index]?.id,offset:position-offsets[index]};
  }
  function visualAnchor(){
   const boundary=box.getBoundingClientRect().top;
@@ -44,7 +46,10 @@ window.createHistoryWindow = function createHistoryWindow(box, rows, renderRow, 
  }
  function restore(previous){
   const index=indices.get(previous.id);
-  if(index!==undefined)box.scrollTop=offsets[index]+previous.offset;
+  if(index!==undefined){
+   const inset=Number.parseFloat(getComputedStyle(box).paddingTop)||0;
+   box.scrollTop=inset+offsets[index]+previous.offset;
+  }
  }
  function update(){
   if(disposed||parked)return;
