@@ -1,12 +1,12 @@
 const callSoundboard=(()=>{
- const topic='roda-sound-v1';
+ const topic='roda-sound-v2';
  const sounds=new Map([
   ['brilho',{label:'Brilho',tones:[523.25,659.25,783.99]}],
   ['toque',{label:'Toque',tones:[392,523.25]}],
   ['fim',{label:'Fim de jogo',tones:[493.88,392,293.66]}]
  ]);
  const states=new WeakMap();
- const encoder=new TextEncoder(),decoder=new TextDecoder();
+ const decoder=new TextDecoder();
  const stateFor=active=>{
   if(!states.has(active))states.set(active,{volume:.35,muted:new Set(),lastBySender:new Map(),lastSend:-Infinity,lastReceive:-Infinity});
   return states.get(active);
@@ -29,15 +29,17 @@ const callSoundboard=(()=>{
   });
  }
  function receive(active,payload,participant,packetTopic){
-  if(packetTopic!==topic||!isActive(active)||!(payload instanceof Uint8Array)||payload.length>16||!participant||
-     active.remoteParticipants.get(participant.identity)!==participant)return;
-  const state=states.get(active);
-  if(state?.audio?.state!=='running'||state.muted.has(participant.identity))return;
-  const id=decoder.decode(payload),now=performance.now();
-  if(!sounds.has(id)||now-state.lastReceive<650||now-(state.lastBySender.get(participant.identity)??-Infinity)<2500)return;
+  if(packetTopic!==topic||participant||!isActive(active)||!(payload instanceof Uint8Array)||payload.length>100)return;
+  let packet;
+  try{packet=JSON.parse(decoder.decode(payload))}catch{return}
+  const id=packet?.id,sender=packet?.sender;
+  if(!sounds.has(id)||typeof sender!=='string'||!active.remoteParticipants.has(sender))return;
+  const state=states.get(active),now=performance.now();
+  if(state?.audio?.state!=='running'||state.muted.has(sender)||
+     now-state.lastReceive<650||now-(state.lastBySender.get(sender)??-Infinity)<2500)return;
   state.lastReceive=now;
   for(const [identity,last] of state.lastBySender)if(now-last>=2500)state.lastBySender.delete(identity);
-  state.lastBySender.set(participant.identity,now);
+  state.lastBySender.set(sender,now);
   play(state,id);
  }
  function close(active){
@@ -115,7 +117,10 @@ const callSoundboard=(()=>{
     if(!isActive(active)||now-state.lastSend<2500){status.textContent='Espere antes de enviar outro efeito.';return}
     state.lastSend=now;
     try{
-     await active.localParticipant.publishData(encoder.encode(id),{reliable:true,topic});
+     const target=voiceChannel?.private?{peer_id:voiceChannel.peer?.id}:{channel_id:voiceChannel?.id};
+     const {data,error}=await sb.functions.invoke('lk-token',{body:{...target,action:'send_sound',effect_id:id}});
+     if(error?.context?.status===429){status.textContent='Espere antes de enviar outro efeito.';return}
+     if(error||data?.sent!==true)throw new Error('Envio recusado');
      if(isActive(active)){play(state,id);status.textContent='Efeito enviado à chamada.'}
     }catch{status.textContent='Não foi possível enviar este efeito.'}
    }})));

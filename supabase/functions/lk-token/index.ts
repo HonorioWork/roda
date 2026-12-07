@@ -12,6 +12,7 @@ const json = (body: Record<string, unknown>, status = 200) => new Response(JSON.
   headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store" },
 });
 
+const soundEffects = new Set(["brilho", "toque", "fim"]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 Deno.serve(async (request: Request) => {
@@ -38,13 +39,18 @@ Deno.serve(async (request: Request) => {
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) return json({ error: "Sua sessão expirou. Entre novamente." }, 401);
 
-    let body: { action?: unknown; channel_id?: unknown; peer_id?: unknown; user_id?: unknown };
+    let body: { action?: unknown; channel_id?: unknown; peer_id?: unknown; user_id?: unknown; effect_id?: unknown };
     try { body = await request.json(); }
     catch { return json({ error: "Envie um pedido válido." }, 400); }
 
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Envie um pedido válido." }, 400);
     const reconcile = body.action === "reconcile_private_room";
-    if (body.action !== undefined && !reconcile) return json({ error: "Ação inválida." }, 400);
+    const sendSound = body.action === "send_sound";
+    const effect = body.effect_id;
+    if (sendSound && (typeof effect !== "string" || !soundEffects.has(effect))) {
+      return json({ error: "Efeito desconhecido." }, 400);
+    }
+    if (body.action !== undefined && !reconcile && !sendSound) return json({ error: "Ação inválida." }, 400);
     const requestedUser = body.user_id;
     if (reconcile && (typeof body.channel_id !== "string" || !uuid.test(body.channel_id) ||
         (requestedUser !== undefined && (typeof requestedUser !== "string" || !uuid.test(requestedUser))))) {
@@ -83,31 +89,30 @@ Deno.serve(async (request: Request) => {
     let secret = Deno.env.get("LK_SECRET");
     let url = Deno.env.get("LK_URL");
 
-    // O Vault mantém a voz funcionando quando os segredos de ambiente ainda
-    // não foram configurados no painel. Somente service_role pode ler a RPC.
-    if (!key || !secret || !url) {
-      const legacyServiceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-      let serviceKey = legacyServiceKey;
+    function serviceClient() {
+      let serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
       if (!serviceKey) {
         try {
           serviceKey = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}").default;
         } catch { /* configuração padrão ausente */ }
       }
-      if (serviceKey) {
-        const admin = createClient(supabaseUrl, serviceKey, {
-          auth: { persistSession: false, autoRefreshToken: false },
-        });
-        const { data: config } = await admin.rpc("roda_voice_config").single();
-        key ||= config?.lk_key;
-        secret ||= config?.lk_secret;
-        url ||= config?.lk_url;
-      }
+      return serviceKey ? createClient(supabaseUrl!, serviceKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      }) : null;
+    }
+
+    // Somente service_role pode obter as credenciais de mídia do Vault.
+    if (!key || !secret || !url) {
+      const { data: config } = (await serviceClient()?.rpc("roda_voice_config").single()) || {};
+      key ||= config?.lk_key;
+      secret ||= config?.lk_secret;
+      url ||= config?.lk_url;
     }
     if (!key || !secret || !url) return json({ error: "O servidor de voz ainda não foi configurado." }, 503);
     try { if (new URL(url).protocol !== "wss:") throw new Error(); }
     catch { return json({ error: "O endereço seguro do servidor de voz é inválido." }, 503); }
 
-    if (reconcile && serverId) {
+    if ((reconcile && serverId) || sendSound) {
       const endpoint = new URL(url);
       endpoint.protocol = "https:";
       const management = new AccessToken(key, secret, { ttl: "30s" });
@@ -120,6 +125,32 @@ Deno.serve(async (request: Request) => {
           body: JSON.stringify({ room: roomName, ...data }),
           signal: AbortSignal.timeout(6000),
         });
+      if (sendSound) {
+        const service = serviceClient();
+        if (!service) return json({ error: "Soundboard indisponível." }, 503);
+        const { data: budget, error: budgetError } = await service.rpc("roda_take_soundboard_budget", {
+          actor: user.id, room_name: roomName,
+        });
+        if (budgetError || typeof budget !== "boolean") return json({ error: "Soundboard indisponível." }, 503);
+        if (!budget) return json({ error: "Espere antes de enviar outro efeito." }, 429);
+        const connected = await roomRequest("GetParticipant", {identity: user.id});
+        if (connected.status === 404) return json({ error: "Entre na chamada para enviar efeitos." }, 403);
+        if (!connected.ok) return json({ error: "Não foi possível conferir a chamada." }, 502);
+        const participant = await connected.json();
+        if (participant.identity !== user.id || (participant.state !== "ACTIVE" && participant.state !== 2)) {
+          return json({ error: "Entre na chamada para enviar efeitos." }, 403);
+        }
+        if (channelRoom) {
+          const {data: current,error} = await supabase.from("channels").select("id,kind").eq("id",roomName).single();
+          if (error || !current || current.kind !== "voice") return json({error:"Você não tem acesso a este canal de voz."},403);
+        }
+        const result = await roomRequest("SendData", {
+          topic: "roda-sound-v2",
+          kind: "RELIABLE",
+          data: btoa(JSON.stringify({id: effect, sender: user.id})),
+        });
+        return result.ok ? json({ sent: true }) : json({ error: "Não foi possível enviar o efeito." }, 502);
+      }
       let identities: string[];
       if (typeof requestedUser === "string") {
         identities = [requestedUser];
@@ -134,14 +165,9 @@ Deno.serve(async (request: Request) => {
       let removed = 0;
       for (const identity of identities) {
         if (!uuid.test(identity) || identity === user.id) continue;
-        const [roomState, member, grant] = await Promise.all([
-          supabase.from("channels").select("is_private").eq("id", roomName).single(),
-          supabase.from("members").select("role").eq("server_id", serverId).eq("user_id", identity).maybeSingle(),
-          supabase.from("channel_access_members").select("user_id").eq("channel_id", roomName).eq("user_id", identity).maybeSingle(),
-        ]);
-        if (roomState.error || member.error || grant.error) return json({ error: "Não foi possível conferir o acesso à sala." }, 503);
-        if (!roomState.data?.is_private) break;
-        if (member.data && (member.data.role === "admin" || grant.data)) continue;
+        const verdict = await supabase.rpc("roda_member_can_enter_voice", {target_channel: roomName,target_member: identity});
+        if (verdict.error || typeof verdict.data !== "boolean") return json({ error: "Não foi possível conferir o acesso à sala." }, 503);
+        if (verdict.data) continue;
         const strictCutoff = endpoint.hostname.endsWith(".livekit.cloud") || Deno.env.get("LK_CLOUD") === "true";
         const response = await roomRequest("RemoveParticipant", {
           identity,
@@ -161,7 +187,7 @@ Deno.serve(async (request: Request) => {
       name: profile?.username || "Participante",
       ttl: channelRoom ? "2m" : "2h",
     });
-    token.addGrant({ roomJoin: true, room: roomName, canPublish: true, canSubscribe: true, canPublishData: true });
+    token.addGrant({ roomJoin: true, room: roomName, canPublish: true, canSubscribe: true, canPublishData: false });
     const signedToken = await token.toJwt();
     if (channelRoom) {
       const { data: current, error } = await supabase.from("channels").select("id,kind").eq("id", roomName).single();

@@ -340,13 +340,18 @@ async function setMemberRole(userId,roleId,control){
  if(!isAdm()||!serverId)return;
  control.disabled=true;
  const stillHere=()=>srv?.id===serverId&&me?.id===account;
+ const oldRole=memberRoles.find(item=>item.user_id===userId)?.role_id;
  try{
   const {error}=await sb.rpc('roda_set_member_role',{target_server:serverId,target_member:userId,target_role:roleId||null});
   if(!stillHere())return;
   if(error)throw error;
   memberRoles=memberRoles.filter(item=>item.user_id!==userId);
   if(roleId)memberRoles.push({user_id:userId,role_id:roleId});
-  drawMem();toast('Cargo atualizado');
+  drawMem();
+  const affected=oldRole&&oldRole!==roleId?chs.filter(channel=>channel.kind==='voice'&&channel.is_private&&Object.hasOwn(channel,'inherit_access')):[];
+  const reviewed=await reviewPrivateRooms(affected,account,userId);
+  if(stillHere())toast(reviewed?'Cargo atualizado':'Cargo atualizado. Revise as salas de voz privadas.');
+
  }catch(error){
   if(!stillHere())return;
   control.value=memberRoles.find(item=>item.user_id===userId)?.role_id||'';
@@ -412,19 +417,25 @@ function manageRoles(){
   history.addEventListener('close',()=>history.remove(),{once:true});document.body.append(history);history.showModal();
   try{
    const {data,error}=await sb.from('audit_log').select('id,actor_id,action,target_type,target_id,changes,created_at')
-    .eq('server_id',server.id).in('target_type',['roles','member_roles']).order('id',{ascending:false}).limit(40);
+    .eq('server_id',server.id).in('target_type',['roles','member_roles','channels','roda_role_channel_access','channel_access_members']).order('id',{ascending:false}).limit(40);
    if(!current()||!history.open)return;
    if(error)throw error;
-   detail.textContent=data.length?'Últimas alterações de cargos.':'Nenhuma alteração registrada.';
+   detail.textContent=data.length?'Últimas alterações de cargos e permissões.':'Nenhuma alteração registrada.';
    const actions={insert:'Criou',update:'Alterou',delete:'Removeu'};
    for(const item of data){
     const row=item.changes?.depois||item.changes?.antes||{};
     const actor=mem.find(member=>member.user_id===item.actor_id)?.profiles?.username||'Administrador';
     const subject=item.target_type==='roles'?(row.name||'cargo'):
      (mem.find(member=>member.user_id===item.target_id)?.profiles?.username||'membro');
-    const description=item.target_type==='member_roles'?
-     (item.action==='insert'?'Atribuiu um cargo a ':'Removeu um cargo de ')+subject:
-     (actions[item.action]||'Alterou')+' '+subject;
+    let description=(actions[item.action]||'Alterou')+' '+subject;
+    if(item.target_type==='member_roles')description=(item.action==='insert'?'Atribuiu um cargo a ':'Removeu um cargo de ')+subject;
+    if(item.target_type==='channels')description='Revisou as permissões de '+(row.name||'um canal');
+    if(item.target_type==='channel_access_members')description='Revisou uma exceção de '+subject;
+    if(item.target_type==='roda_role_channel_access'){
+     const role=roles.find(item=>item.id===row.role_id)?.name||'um cargo';
+     const target=chs.find(item=>item.id===row.channel_id)?.name||serverCategories.find(item=>item.id===row.category_id)?.name||'uma área';
+     description=(item.action==='insert'?'Concedeu':'Revogou')+' acesso de '+role+' a '+target;
+    }
     results.append(el('p',{className:'role-audit-entry',textContent:actor+' · '+description+' · '+new Date(item.created_at).toLocaleString()}));
    }
   }catch{if(history.open)detail.textContent='Não foi possível carregar o histórico.'}
@@ -447,6 +458,8 @@ function manageRoles(){
     memberRoles=memberRoles.filter(item=>item.role_id!==role.id);
     if(editing?.id===role.id)form.hidden=true;
     render();drawMem();
+    const affected=chs.filter(channel=>channel.kind==='voice'&&channel.is_private&&Object.hasOwn(channel,'inherit_access'));
+    if(!await reviewPrivateRooms(affected,account)&&current())status.textContent='Cargo excluído. Revise as salas de voz privadas.';
    }}))));
   if(!roles.length)list.append(EmptyState('◆','Nenhum cargo personalizado','Crie um cargo para organizar os membros.'));
  }
@@ -544,7 +557,11 @@ async function moveChannelToCategory(channel,categoryId){
  try{
   const {data,error}=await sb.from('channels').update({category_id:categoryId||null}).eq('server_id',serverId).eq('id',channel.id).select('id,category_id').single();
   if(error)throw error;
-  if(srv?.id===serverId&&viewMode==='server'){channel.category_id=data.category_id;drawChs()}
+  if(srv?.id===serverId&&viewMode==='server'){
+   channel.category_id=data.category_id;drawChs();
+   if(channel.kind==='voice'&&channel.is_private&&channel.inherit_access&&!await reviewPrivateRooms([channel],me.id))
+    toast('Canal movido. Revise o acesso à sala de voz.');
+  }
  }catch{toast('Não foi possível mover o canal. Confira as permissões.')}
  finally{categoryChangePending=false}
 }
@@ -572,8 +589,9 @@ async function moveCategory(category,targetIndex){
 }
 async function editChannelCategory(category){
  const serverId=srv?.id;
- const selection=await ask(category.name,[{label:'Ação',opts:[['rename','Renomear'],['delete','Excluir categoria']]}],'Continuar');
+ const selection=await ask(category.name,[{label:'Ação',opts:[['rename','Renomear'],['roles','Acesso por cargo'],['delete','Excluir categoria']]}],'Continuar');
  if(!selection)return;
+ if(selection[0]==='roles'){if(srv?.id===serverId)await editRoleChannelGrants(category,true);return}
  const deleting=selection[0]==='delete';
  const name=deleting?null:(await ask('Renomear categoria',[{label:'Nome',value:category.name,max:50}],'Salvar'))?.[0];
  if(!deleting&&!name)return;
@@ -588,11 +606,69 @@ async function editChannelCategory(category){
   if(srv?.id!==serverId||viewMode!=='server')return;
   if(deleting){
    serverCategories=serverCategories.filter(item=>item.id!==category.id);
+   const affected=chs.filter(channel=>channel.category_id===category.id&&channel.kind==='voice'&&channel.is_private&&channel.inherit_access);
    chs.forEach(channel=>{if(channel.category_id===category.id)channel.category_id=null});
+   drawChs();
+   if(!await reviewPrivateRooms(affected,me.id))toast('Categoria excluída. Revise as salas de voz privadas.');
+   return;
   }else category.name=name;
   drawChs();
  }catch{toast('Não foi possível salvar a alteração na categoria.')}
  finally{categoryChangePending=false}
+}
+async function reviewPrivateRooms(channels,account,userId){
+ let success=true;
+ for(const channel of channels){
+  if(me?.id!==account)return false;
+  try{
+   const {data,error}=await sb.functions.invoke('lk-token',{body:{action:'reconcile_private_room',channel_id:channel.id,...(userId?{user_id:userId}:{})}});
+   if(error||!Number.isInteger(data?.removed))success=false;
+  }catch{success=false}
+ }
+ return success;
+}
+async function editRoleChannelGrants(target,category=false){
+ if(!isAdm())return;
+ const serverId=srv.id,account=me.id,column=category?'category_id':'channel_id';
+ const title='Cargos com acesso a '+target.name;
+ const dialog=el('dialog',{className:'quick-navigation',ariaLabel:title});
+ const status=el('p',{className:'muted',role:'status',textContent:'Carregando cargos…'});
+ const list=el('div',{className:'chat-search-results'});
+ const current=()=>dialog.open&&me?.id===account&&srv?.id===serverId;
+ const read=()=>sb.from('roda_role_channel_access').select('role_id').eq('server_id',serverId).eq(column,target.id);
+ dialog.append(el('div',{className:'quick-heading'},el('strong',{textContent:title}),
+  el('button',{type:'button',textContent:'×',ariaLabel:'Fechar acesso por cargo',onclick:()=>dialog.close()})),
+  el('p',{className:'muted',textContent:category?'Acesso aos canais privados que herdam as regras desta categoria.':'Acesso a este canal privado.'}),status,list);
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+ document.body.append(dialog);dialog.showModal();
+ try{
+  const {data,error}=await read();
+  if(!current())return;
+  if(error)throw error;
+  const granted=new Set(data.map(row=>row.role_id));
+  status.textContent=roles.length?'Selecione os cargos que podem entrar.':'Crie um cargo para conceder acesso.';
+  for(const role of roles){
+   const check=el('input',{type:'checkbox',checked:granted.has(role.id)});
+   check.onchange=async()=>{
+    if(!current())return;
+    const allow=check.checked;
+    check.disabled=true;
+    const affected=allow?[]:chs.filter(channel=>channel.kind==='voice'&&channel.is_private&&
+     (category?channel.category_id===target.id&&channel.inherit_access:channel.id===target.id));
+    try{
+     const table=sb.from('roda_role_channel_access');
+     const {error}=allow?await table.insert({server_id:serverId,role_id:role.id,[column]:target.id}):
+      await table.delete().eq('server_id',serverId).eq(column,target.id).eq('role_id',role.id);
+     if(error)throw error;
+     const reviewed=await reviewPrivateRooms(affected,account);
+     if(current())status.textContent=reviewed?'Acesso por cargo salvo.':'Acesso salvo. Revise as salas de voz afetadas.';
+     else if(!reviewed&&me?.id===account)toast('Acesso salvo. Revise as salas de voz afetadas.');
+    }catch{if(current()){check.checked=!allow;status.textContent='Não foi possível alterar o acesso do cargo.'}}
+    finally{check.disabled=false}
+   };
+   list.append(el('label',{className:'settings-check'},check,document.createTextNode(role.name)));
+  }
+ }catch{if(current())status.textContent='Acesso por cargo indisponível. Confira a atualização do banco.'}
 }
 async function editChannelAccess(channel){
  const serverId=srv?.id,account=me?.id;
@@ -628,7 +704,8 @@ async function editChannelAccess(channel){
   el('button',{type:'button',textContent:'×',ariaLabel:'Fechar acesso ao canal',onclick:()=>dialog.close()})),change,retry,status,list);
  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
  document.body.append(dialog);dialog.showModal();
- const allowed=new Set();
+ const allowed=new Map();
+ const inherited=Object.hasOwn(channel,'inherit_access');
  let busy=false;
  const usable=()=>dialog.open&&current()&&!busy;
  function render(){
@@ -636,7 +713,54 @@ async function editChannelAccess(channel){
   status.textContent=channel.is_private?'Acesso para administradores e membros autorizados.':'Todos os membros do servidor têm acesso.';
   list.replaceChildren();
   if(!channel.is_private)return;
+  if(inherited){
+   list.append(el('button',{type:'button',textContent:'Acesso por cargo',onclick:()=>editRoleChannelGrants(channel)}));
+   if(channel.category_id){
+    const sync=el('input',{type:'checkbox',checked:channel.inherit_access});
+    sync.onchange=async()=>{
+     if(!usable()){sync.checked=channel.inherit_access;return}
+     busy=true;sync.disabled=true;
+     try{
+      const {data,error}=await sb.from('channels').update({inherit_access:sync.checked})
+       .eq('id',channel.id).eq('server_id',serverId).select('inherit_access').single();
+      if(error)throw error;
+      channel.inherit_access=data.inherit_access;
+      if(!channel.inherit_access)await reviewVoice();
+      else status.textContent='Permissões da categoria sincronizadas.';
+     }catch{sync.checked=channel.inherit_access;status.textContent='Não foi possível sincronizar as permissões.'}
+     finally{busy=false;sync.disabled=false}
+    };
+    list.append(el('label',{className:'settings-check'},sync,document.createTextNode('Herdar permissões da categoria')));
+   }
+  }
   for(const member of mem.filter(entry=>entry.role!=='admin')){
+   const name=member.profiles?.username||'Membro';
+   if(inherited){
+    const selected=el('select',{ariaLabel:'Acesso de '+name},
+     el('option',{value:'inherit',textContent:'Usar regras de cargo'}),
+     el('option',{value:'allow',textContent:'Permitir acesso'}),
+     el('option',{value:'deny',textContent:'Negar acesso'}));
+    const existing=()=>allowed.has(member.user_id)?(allowed.get(member.user_id)?'allow':'deny'):'inherit';
+    selected.value=existing();
+    selected.onchange=async()=>{
+     const previous=existing(),value=selected.value;
+     if(!usable()){selected.value=previous;return}
+     busy=true;selected.disabled=true;
+     const filter=request=>request.eq('server_id',serverId).eq('channel_id',channel.id).eq('user_id',member.user_id);
+     try{
+      const table=sb.from('channel_access_members');
+      const result=value==='inherit'?await filter(table.delete()).select('user_id').single():
+       previous==='inherit'?await table.insert({server_id:serverId,channel_id:channel.id,user_id:member.user_id,allowed:value==='allow'}):
+       await filter(table.update({allowed:value==='allow'})).select('user_id').single();
+      if(result.error)throw result.error;
+      if(value==='inherit')allowed.delete(member.user_id);else allowed.set(member.user_id,value==='allow');
+      if(value!=='allow')await reviewVoice(member.user_id);
+     }catch{selected.value=previous;status.textContent='Não foi possível alterar a exceção.'}
+     finally{busy=false;selected.disabled=false}
+    };
+    list.append(el('label',{className:'settings-row'},document.createTextNode(name),selected));
+    continue;
+   }
    const check=el('input',{type:'checkbox',checked:allowed.has(member.user_id)});
    check.onchange=async()=>{
     const grant=check.checked;
@@ -647,7 +771,7 @@ async function editChannelAccess(channel){
      const {error}=grant?await table.insert({server_id:serverId,channel_id:channel.id,user_id:member.user_id}):
       await table.delete().eq('server_id',serverId).eq('channel_id',channel.id).eq('user_id',member.user_id);
      if(error)throw error;
-     if(grant)allowed.add(member.user_id);
+     if(grant)allowed.set(member.user_id,true);
      else{allowed.delete(member.user_id);await reviewVoice(member.user_id)}
     }catch{check.checked=!grant;status.textContent='Não foi possível alterar a permissão.'}
     finally{busy=false;check.disabled=false}
@@ -672,10 +796,10 @@ async function editChannelAccess(channel){
   }catch{status.textContent='Não foi possível alterar a visibilidade.'}
   finally{busy=false;change.disabled=false}
  };
- const {data,error}=await sb.from('channel_access_members').select('user_id').eq('channel_id',channel.id);
+ const {data,error}=await sb.from('channel_access_members').select(inherited?'user_id,allowed':'user_id').eq('channel_id',channel.id);
  if(!usable())return;
  if(error){status.textContent='Não foi possível carregar as permissões.';return}
- for(const row of data)allowed.add(row.user_id);
+ for(const row of data)allowed.set(row.user_id,row.allowed!==false);
  change.disabled=false;render();
 }
 function drawChs(){if(viewMode!=='server'){homeSidebar();return}const b=$('#chn');

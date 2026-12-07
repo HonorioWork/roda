@@ -11,9 +11,9 @@ const userId = '22222222-2222-4222-8222-222222222222';
 const otherId = '33333333-3333-4333-8333-333333333333';
 const serverId = '44444444-4444-4444-8444-444444444444';
 const env = {SUPABASE_URL:'https://fixture.invalid',SUPABASE_ANON_KEY:'public-fixture',LK_KEY:'fixture',
- LK_SECRET:'fixture',LK_URL:'wss://fixture.livekit.cloud'};
+ LK_SECRET:'fixture',LK_URL:'wss://fixture.livekit.cloud',SUPABASE_SERVICE_ROLE_KEY:'service-fixture'};
 const issued = [], requests = [];
-let handler, visibility = false, admin = false, granted = false, revokeDuringSign = false, providerFailure = false;
+let handler, visibility = false, admin = false, granted = false, revokeDuringSign = false, providerFailure = false, budgetAllowed = false, connected = false;
 const db = table => ({
  select(){return this},
  eq(){return this},
@@ -26,12 +26,23 @@ const db = table => ({
  }
 });
 vm.runInNewContext(stripTypeScriptTypes(source), {
- Request,Response,URL,AbortSignal,
+ Request,Response,URL,AbortSignal,btoa,
  Deno:{serve(fn){handler=fn},env:{get:key=>env[key]}},
  createClient:(url,key,options) => {
+  if(key==='service-fixture')return {rpc:async(name,args)=>{
+   assert.equal(name,'roda_take_soundboard_budget');
+   assert.equal(args.actor,userId);
+   assert.equal(args.room_name,channelId);
+   return {data:budgetAllowed};
+  }};
   assert.equal(options.global.headers.Authorization,'Bearer fixture-user');
   return {auth:{getUser:async()=>({data:{user:{id:userId}}})},from:db,
    rpc:async(name,args)=>{
+    if(name==='roda_member_can_enter_voice'){
+     assert.equal(args.target_channel,channelId);
+     assert.equal(args.target_member,otherId);
+     return {data:granted};
+    }
     assert.equal(name,'is_admin');
     assert.equal(args.target_server,serverId);
     return {data:admin};
@@ -47,6 +58,7 @@ vm.runInNewContext(stripTypeScriptTypes(source), {
   assert.equal(options.headers.Authorization,'Bearer fixture-token');
   requests.push({path:url.pathname,body:JSON.parse(options.body)});
   if(url.pathname.endsWith('/ListParticipants'))return Response.json({participants:[{identity:userId},{identity:otherId}]});
+  if(url.pathname.endsWith('/GetParticipant'))return connected?Response.json({identity:userId,state:'ACTIVE'}):Response.json({}, {status:404});
   return Response.json({}, {status:providerFailure?503:200});
  }
 });
@@ -62,7 +74,7 @@ const action = {action:'reconcile_private_room',channel_id:channelId,user_id:oth
  assert.equal(issued[0].options.identity,userId);
  assert.equal(issued[0].options.ttl,'2m');
  assert.equal(issued[0].grant.room,channelId);
- assert.equal(issued[0].grant.canPublishData,true);
+ assert.equal(issued[0].grant.canPublishData,false);
  revokeDuringSign=true;
  assert.equal((await request()).status,403);
  revokeDuringSign=false;
@@ -85,5 +97,22 @@ const action = {action:'reconcile_private_room',channel_id:channelId,user_id:oth
  assert.equal(requests.length,3);
  providerFailure=true;
  assert.equal((await request(action)).status,502);
- console.log('PASS: join denies revoked credentials, room review enforces admin and member access, provider failure is visible');
+ providerFailure=false;
+ const sound={action:'send_sound',channel_id:channelId,effect_id:'brilho'};
+ const initial=requests.length;
+ assert.equal((await request({...sound,effect_id:'bad'})).status,400);
+ visibility=false;
+ assert.equal((await request(sound)).status,403);
+ visibility=true;
+ assert.equal((await request(sound)).status,429);
+ assert.equal(requests.length,initial);
+ budgetAllowed=true;
+ assert.equal((await request(sound)).status,403);
+ assert.match(requests.at(-1).path,/\/GetParticipant$/);
+ connected=true;
+ assert.equal((await (await request(sound)).json()).sent,true);
+ assert.match(requests.at(-1).path,/\/SendData$/);
+ assert.equal(requests.at(-1).body.topic,'roda-sound-v2');
+ assert.deepEqual(JSON.parse(atob(requests.at(-1).body.data)),{id:'brilho',sender:userId});
+ console.log('PASS: private room authorization and review, server relay rejects rate-limit and room absence');
 })().catch(error=>{console.error(error);process.exitCode=1});

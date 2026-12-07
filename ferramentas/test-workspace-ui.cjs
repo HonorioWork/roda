@@ -48,23 +48,32 @@ const server = http.createServer(async (req, res) => {
     });
     const session=await page.context().newCDPSession(page);await session.send('Performance.enable');
     if(process.argv.includes('--history-perf')){
+      const windowed=process.argv.includes('--history-window');
+      if(windowed)await page.addScriptTag({url:'http://127.0.0.1:41732/ferramentas/history-window.js'});
       // Experimental only: compare deferral without enabling it in the app.
       if(process.argv.includes('--history-defer'))await page.addStyleTag({content:
         '#msgs > .msg:nth-last-child(n+181):not(:hover):not(:focus-within){flex:none;content-visibility:auto;contain-intrinsic-block-size:auto 44px}'});
 
       for(const count of [1000,5000,10000]){
         const before=await session.send('Performance.getMetrics');
-        const results=await page.evaluate(async count=>{
+        const results=await page.evaluate(async ({count,windowed})=>{
           const box=document.querySelector('#view');
           const history=document.createElement('div');
           history.id='msgs';
           history.style.cssText='height:620px;max-height:620px;flex:none';
-          const all=document.createDocumentFragment();
           const start=performance.now();
-          for(let i=0;i<count;i++)all.append(msgNode({
+          const rows=Array.from({length:count},(_,i)=>({
             id:'hist-'+i,user_id:'another-user',content:'Mensagem '+i+(i%5?'':'\nSegunda linha'),created_at:'2026-12-07T17:00:00Z'
           }));
-          history.append(all);box.replaceChildren(history);
+          let windowList;
+          if(windowed){
+            box.replaceChildren(history);
+            windowList=createHistoryWindow(history,rows,row=>msgNode(row));
+          }else{
+            const all=document.createDocumentFragment();
+            for(const row of rows)all.append(msgNode(row));
+            history.append(all);box.replaceChildren(history);
+          }
           const height=history.scrollHeight,mount=performance.now()-start;
           const frames=[];
           let last=performance.now();
@@ -75,9 +84,20 @@ const server = http.createServer(async (req, res) => {
             if(i)frames.push(now-last);
             last=now;
           }
-          const target=history.children[120];
-          target.scrollIntoView({block:'center'});
-          target.focus({preventScroll:true});
+          if(windowList)windowList.scrollTo(120);
+          const target=document.getElementById('mhist-120');
+          if(!windowList){target.scrollIntoView({block:'center'});target.focus({preventScroll:true})}
+          await new Promise(resolve=>requestAnimationFrame(resolve));
+          if(windowList){
+           target.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true}));
+           if(document.activeElement?.id!=='mhist-121')throw Error('Focus failed to advance');
+           windowList.scrollTo(120);
+           const before=target.getBoundingClientRect().top;
+           windowList.replace([{id:'older',user_id:'another-user',content:'Mensagem anterior',created_at:'2026-12-06T17:00:00Z'},...rows,
+            {id:'newer',user_id:'another-user',content:'Nova mensagem',created_at:'2026-12-08T17:00:00Z'}]);
+           const after=document.getElementById('mhist-120').getBoundingClientRect().top;
+           if(Math.abs(after-before)>2)throw Error('Reading anchor moved when messages changed');
+          }
           const anchor=target.getBoundingClientRect(),viewport=history.getBoundingClientRect();
           const selection=getSelection(),range=document.createRange();
           const selected=target.querySelector('p');
@@ -88,13 +108,15 @@ const server = http.createServer(async (req, res) => {
           const style=getComputedStyle(history.children[0]).contentVisibility;
           const keyboard=document.activeElement===target && anchor.top>=viewport.top && anchor.bottom<=viewport.bottom;
           const descendants=history.querySelectorAll('*').length;
+          windowList?.dispose();
           history.remove();
           return {count,mount,initialHeight:height,frameP95:frames.sort((a,b)=>a-b)[16],descendants,keyboard,selectedText,style};
-        },count);
+        },{count,windowed});
         const after=await session.send('Performance.getMetrics');
         const cpu=metrics=>metrics.metrics.find(item=>item.name==='TaskDuration').value;
         assert.equal(results.keyboard,true);
         assert.match(results.selectedText,/Mensagem 120/);
+        if(windowed)assert.ok(results.descendants<1000,'The DOM window must remain bounded');
         const browserSession=await browser.newBrowserCDPSession();
         const {processInfo}=await browserSession.send('SystemInfo.getProcessInfo');
         await browserSession.detach();
@@ -663,6 +685,27 @@ const server = http.createServer(async (req, res) => {
         chs.push({id:'fixture-private-voice',name:'Voz restrita',kind:'voice',is_private:true});
         drawChs();
       });
+      await page.evaluate(()=>{
+        const text=chs.find(item=>item.id==='geral-movel');
+        text.inherit_access=true;text.category_id=serverCategories[0].id;
+        drawChs();
+      });
+      let roleGrant;
+      await page.route('**/rest/v1/roda_role_channel_access**',async route=>{
+        if(route.request().method()==='POST'){
+          roleGrant=route.request().postDataJSON();
+          return route.fulfill({status:201});
+        }
+        return route.fulfill({json:[]});
+      });
+      await page.getByRole('button',{name:'Acesso a móvel',exact:true}).click();
+      await page.getByRole('button',{name:'Acesso por cargo',exact:true}).click();
+      await page.getByRole('checkbox',{name:'Organização',exact:true}).check();
+      await page.getByText('Acesso por cargo salvo.',{exact:true}).waitFor();
+      assert.deepEqual(roleGrant,{server_id:'fixture-server',role_id:'fixture-role',channel_id:'geral-movel'});
+      if(capture)await page.screenshot({path:screenshotPath('roda-beta-acesso-por-cargo'),animations:'disabled'});
+      await page.getByRole('button',{name:'Fechar acesso por cargo'}).click();
+      await page.getByRole('button',{name:'Fechar acesso ao canal'}).click();
       let reviews=0;
       await page.route('**/functions/v1/lk-token',async route=>{
         assert.deepEqual(route.request().postDataJSON(),{action:'reconcile_private_room',channel_id:'fixture-private-voice'});
@@ -694,7 +737,15 @@ const server = http.createServer(async (req, res) => {
           createOscillator(){return {frequency:{},connect:()=>this,start:()=>window.effects.tone++,stop(){},disconnect(){}}}
           createGain(){return {gain:{setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){},disconnect(){}}}
         };
-        room.localParticipant.publishData=async(bytes,options)=>window.effects.packets.push([new TextDecoder().decode(bytes),options.topic]);
+        window.effectRoomId=voiceChannel.id;
+      });
+      const effects=[];
+      await page.route('**/functions/v1/lk-token',async route=>{
+        const payload=route.request().postDataJSON();
+        assert.equal(payload.channel_id,await page.evaluate(()=>window.effectRoomId));
+        assert.equal(payload.action,'send_sound');
+        effects.push(payload.effect_id);
+        await route.fulfill({json:{sent:true}});
       });
       await page.getByRole('button',{name:'Efeitos da chamada',exact:true}).click();
       await page.getByRole('button',{name:'Favoritar Toque'}).click();
@@ -703,15 +754,15 @@ const server = http.createServer(async (req, res) => {
       await page.getByRole('button',{name:'Efeitos da chamada',exact:true}).click();
       assert.equal(await page.getByRole('button',{name:'Favoritar Toque'}).getAttribute('aria-pressed'),'true');
       await page.getByRole('button',{name:'Ouvir prévia de Brilho'}).click();
-      assert.equal(await page.evaluate(()=>window.effects.packets.length),0);
+      assert.equal(effects.length,0);
       await page.getByRole('button',{name:'Enviar efeito Brilho'}).click();
       await page.getByRole('button',{name:'Enviar efeito Brilho'}).click();
-      assert.deepEqual(await page.evaluate(()=>window.effects.packets),[['brilho','roda-sound-v1']]);
+      assert.deepEqual(effects,['brilho']);
       await page.getByRole('button',{name:'Ativar escuta de efeitos'}).click();
       assert.deepEqual(await page.evaluate(()=>{
-        const dispatch=(identity,id)=>callSoundboard.receive(room,new TextEncoder().encode(id),room.remoteParticipants.get(identity),'roda-sound-v1');
+        const dispatch=(identity,id,client=false)=>callSoundboard.receive(room,new TextEncoder().encode(JSON.stringify({id,sender:identity})),client?room.remoteParticipants.get(identity):undefined,'roda-sound-v2');
         const before=window.effects.tone;
-        dispatch('fixture-guest-1','não existe');dispatch('fixture-guest-1','toque');dispatch('fixture-guest-1','toque');
+        dispatch('fixture-guest-1','toque',true);dispatch('fixture-guest-1','não existe');dispatch('fixture-guest-1','toque');dispatch('fixture-guest-1','toque');
         return window.effects.tone-before;
       }),2);
       await page.getByRole('checkbox',{name:'Convidado 2',exact:true}).check();
@@ -720,7 +771,7 @@ const server = http.createServer(async (req, res) => {
         const now=performance.now.bind(performance),before=window.effects.tone;
         performance.now=()=>now()+3000;
         try{
-          const send=id=>callSoundboard.receive(room,new TextEncoder().encode('toque'),room.remoteParticipants.get(id),'roda-sound-v1');
+          const send=id=>callSoundboard.receive(room,new TextEncoder().encode(JSON.stringify({id:'toque',sender:id})),undefined,'roda-sound-v2');
           send('fixture-guest-2');send('fixture-guest-3');
           return window.effects.tone-before;
         }finally{delete performance.now}
