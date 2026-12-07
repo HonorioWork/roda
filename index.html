@@ -114,7 +114,8 @@ main{background:#1a1a1e;min-height:0}header{min-height:55px;padding:10px 20px;bo
 .home-page{padding:0!important;display:flex;flex-direction:column;min-height:0}.home-toolbar{height:56px;display:flex;align-items:center;gap:8px;padding:0 22px;border-bottom:1px solid var(--ln);background:#1e1f22;position:sticky;top:0;z-index:2}.home-toolbar button{border:0;background:transparent;color:#b5bac1}.home-toolbar button.active,.home-toolbar button:hover{background:#3f4147;color:white}.home-toolbar .spacer{flex:1}.home-layout{display:grid;grid-template-columns:minmax(0,1fr) 290px;min-height:0;flex:1}.home-main{padding:28px 30px 60px;min-width:0}.home-aside{border-left:1px solid var(--ln);background:#1e1f22;padding:24px 16px}.home-hero{border-radius:14px;padding:25px;background:linear-gradient(135deg,#f5b94229,#232329 55%);border:1px solid #3b3d48}.home-hero h1{margin:7px 0!important}.home-section-title{display:flex;align-items:center;justify-content:space-between;margin-top:28px}.home-section-title h2{margin:0!important}.notice-status{border:1px solid #3b3d46;border-radius:12px;background:#2b2d31;padding:15px;margin-bottom:12px}.notice-status strong{display:block;margin-bottom:4px}.notice-status.ok{border-color:#24804688}.notice-status.warn{border-color:#f0b23288}.notice-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#23a559;margin-right:7px}.notice-status.warn .notice-dot{background:#f0b232}.home-aside h3{font-size:15px;margin:0 0 14px}.activity-empty{padding:18px 6px;color:var(--mut);font-size:12px;line-height:1.6}.notification-dialog{width:min(470px,calc(100vw - 28px));max-height:min(650px,85vh);padding:0;background:#2b2d31;color:var(--tx);border:1px solid #42444c;border-radius:13px}.notification-dialog::backdrop{background:#0009}.notification-head{display:flex;align-items:center;gap:12px;padding:18px;border-bottom:1px solid #3a3c43}.notification-head h2{font-size:18px;margin:0;flex:1}.notification-list{padding:10px;overflow:auto;max-height:520px}.notification-item{padding:13px;border-radius:9px;background:#232428;margin-bottom:8px}.notification-item strong{display:block}.notification-item p{color:#b5bac1;margin:4px 0;font-size:12px}.notification-item time{font-size:10px;color:#80848e}.notification-empty{text-align:center;color:var(--mut);padding:45px 20px}.settings-dialog.app-settings .settings-layout{grid-template-columns:minmax(230px,320px) minmax(0,1fr);justify-content:stretch;background:none}.settings-dialog.app-settings .settings-nav{background:#2b2d31;padding-left:max(18px,calc((100vw - 1180px)/2));padding-top:38px}.settings-dialog.app-settings .settings-main{background:#313338;padding:46px max(38px,calc((100vw - 1280px)/2)) 110px 42px}.settings-dialog.app-settings .settings-main>*{max-width:760px}.settings-nav button{padding:8px 10px}.settings-nav button.active{background:#404249}.settings-heading{align-items:flex-start}.settings-close{display:grid;justify-items:center;gap:4px}.settings-close button{width:36px;height:36px;border:2px solid #80848e;background:transparent;font-size:22px;line-height:26px;padding:0}.settings-close small{font-size:9px;color:#949ba4;font-weight:700}.settings-card{background:#2b2d31}.native-windows #app{padding-top:0}.native-windows #app:before{display:none}.voice-screen,#tiles,.tile,.tile video{min-width:0;min-height:0}.tile video{display:block;max-width:100%;max-height:100%}.tile:fullscreen,.tile.fullscreen-fallback{inset:0;width:100%;height:100%;box-sizing:border-box}.tile:fullscreen video,.tile.fullscreen-fallback video{object-fit:contain;max-width:100vw;max-height:100dvh}
 #app{height:var(--app-height,100dvh)}.tile:fullscreen video,.tile.fullscreen-fallback video{max-height:var(--app-height,100dvh)}.settings-card .settings-row>.ava{flex:0 0 64px!important;width:64px!important;height:64px!important}.settings-card .settings-row>div{flex:1;min-width:0}
 @media(max-width:1050px){.home-layout{grid-template-columns:1fr}.home-aside{border-left:0;border-top:1px solid var(--ln)}}@media(max-width:700px){.home-toolbar{padding:0 10px;overflow:auto}.home-main{padding:18px 14px 45px}.home-aside{padding:18px 14px}.settings-dialog.app-settings .settings-main{padding:24px 18px 100px}.settings-dialog.app-settings .settings-nav{padding:18px}.home-actions button{flex:1}.server-cards{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}}
-</style><link rel="stylesheet" href="assets/styles/theme-roda-yellow.css?v=51"></head><body>
+.msg-history-window .msg{animation:none}
+</style><link rel="stylesheet" href="assets/styles/theme-roda-yellow.css?v=52"></head><body>
 <button id="install-app" class="pri" hidden style="position:fixed;right:18px;bottom:18px;z-index:40;box-shadow:0 8px 28px #0008">⬇ Instalar Roda</button>
 <section id="auth" aria-label="Acesso ao Roda">
  <div class="auth-intro">
@@ -1597,8 +1598,7 @@ function chooseScreenSharePreset(presets,resolution,fps){
  if(fps!==15)return base;
  return {resolution:{...base.resolution,frameRate:15},encoding:{...base.encoding,maxFramerate:15,maxBitrate:Math.round(base.encoding.maxBitrate*.65)}};
 }
-function screenShareCaptureOptions(preset){
- const withAudio=userSettings.voice.shareAudio!==false;
+function screenShareCaptureOptions(preset,withAudio){
  return {audio:withAudio?{autoGainControl:false,echoCancellation:false,noiseSuppression:false,channelCount:{ideal:2},restrictOwnAudio:true}:false,systemAudio:withAudio?'include':'exclude',suppressLocalAudioPlayback:false,surfaceSwitching:'include',selfBrowserSurface:'exclude',preferCurrentTab:false,video:{displaySurface:'monitor'},resolution:preset.resolution}
 }
 function closeScreenAudioHelp(){
@@ -1611,52 +1611,74 @@ function screenAudioSteps(){return [
  'Para programas ou jogos, procure a opção de áudio do sistema.',
  'Se a opção de som não aparecer, tente outra fonte ou compartilhe só a imagem.'
 ]}
-function confirmScreenShareWithAudio(participant,preset){
+function confirmScreenShareWithAudio(activeRoom,participant,preset){
  return new Promise(resolve=>{
   closeScreenAudioHelp();
   const dialog=el('dialog',{id:'screen-audio-help',className:'screen-share-dialog',ariaLabel:'Compartilhar tela com som'});
-  const start=el('button',{className:'pri',textContent:'Escolher fonte'});
+  const start=el('button',{className:'pri',textContent:'Escolher fonte com som'});
+  const silent=el('button',{textContent:'Compartilhar só imagem'});
   let started=false;
   dialog.addEventListener('close',()=>{dialog.remove();if(!started)resolve(false)},{once:true});
-  start.onclick=async()=>{
+  const choose=async withAudio=>{
+   if(started||!dialog.open)return;
    started=true;dialog.close();
-   try{resolve(await enableScreenShareWithAudio(participant,preset))}
-   catch(error){if(error?.name!=='NotAllowedError'&&room?.localParticipant===participant)toast('Não foi possível compartilhar: '+(error?.message||'erro desconhecido'));resolve(false)}
+   try{resolve(await publishScreenShare(activeRoom,participant,preset,withAudio))}
+   catch(error){if(error?.name!=='NotAllowedError'&&room===activeRoom)toast('Não foi possível compartilhar: '+(error?.message||'erro desconhecido'));resolve(false)}
   };
+  start.onclick=()=>choose(true);
+  silent.onclick=()=>choose(false);
   dialog.append(el('div',{className:'share-heading'},Icon('screen',24),el('h2',{textContent:'Compartilhar tela com som'})),
    el('p',{textContent:'O sistema abre o seletor de abas, janelas ou telas disponíveis. Marque a opção de áudio se ela aparecer.'}),
    el('ul',{},...screenAudioSteps().map(text=>el('li',{textContent:text}))),
-   el('div',{className:'home-actions'},el('button',{textContent:'Cancelar',onclick:()=>dialog.close()}),start));
+   el('div',{className:'home-actions'},el('button',{textContent:'Cancelar',onclick:()=>dialog.close()}),silent,start));
   document.body.append(dialog);dialog.showModal();
  })
 }
-function showScreenAudioHelp(participant,preset){
+function showScreenAudioHelp(activeRoom,participant,preset){
  closeScreenAudioHelp();const backdrop=el('div',{id:'screen-audio-help',className:'screen-audio-help'}),card=el('div',{className:'card screen-audio-card'}),close=()=>backdrop.remove(),retry=el('button',{className:'pri',textContent:'Compartilhar novamente com som'});
- retry.onclick=async()=>{retry.disabled=true;close();try{await participant.setScreenShareEnabled(false);if(room?.localParticipant===participant)await confirmScreenShareWithAudio(participant,preset)}catch(error){toast('Não foi possível refazer o compartilhamento: '+(error?.message||'erro desconhecido'))}};
+ retry.onclick=async()=>{retry.disabled=true;close();try{await toggleScreenShare(participant,preset,true)}catch(error){if(room===activeRoom)toast('Não foi possível refazer o compartilhamento: '+(error?.message||'erro desconhecido'))}};
  card.append(el('h2',{textContent:'A tela foi compartilhada sem áudio'}),el('p',{textContent:'O vídeo entrou, mas o Windows ou navegador não entregou uma faixa de som ao Roda.'}),el('ol',{},...screenAudioSteps().map(text=>el('li',{textContent:text}))),el('div',{className:'home-actions'},el('button',{textContent:'Continuar sem som',onclick:close}),retry));backdrop.append(card);document.body.append(backdrop)
 }
-async function waitForScreenAudio(participant,timeout=3500){const started=Date.now();do{const publication=screenAudioPublication(participant);if(publication?.track)return publication;await new Promise(resolve=>setTimeout(resolve,200))}while(Date.now()-started<timeout);return null}
-async function enableScreenShareWithAudio(participant,preset){
- const activeRoom=room;
- if(activeRoom?.localParticipant!==participant)return false;
- const audioPreset=LivekitClient.AudioPresets?.musicHighQualityStereo||LivekitClient.AudioPresets?.musicStereo||LivekitClient.AudioPresets?.music;
- await participant.setScreenShareEnabled(true,screenShareCaptureOptions(preset),{screenShareEncoding:preset.encoding,audioPreset,forceStereo:true,dtx:false});
- if(room!==activeRoom){await participant.setScreenShareEnabled(false);return false}
- if(!participant.isScreenShareEnabled)return false;
- const audioPublication=await waitForScreenAudio(participant);
- if(room!==activeRoom||!participant.isScreenShareEnabled)return false;
- if(audioPublication?.track){note('Tela compartilhada com áudio.');toast('Tela e áudio compartilhados.');return true}
- note('Tela compartilhada sem áudio. Compartilhe novamente e marque o áudio do sistema.');showScreenAudioHelp(participant,preset);return false
-}
-async function toggleScreenShare(participant,preset){
- if(participant.isScreenShareEnabled){closeScreenAudioHelp();await participant.setScreenShareEnabled(false);note('Compartilhamento encerrado.');return}
- if(userSettings.voice.shareAudio===false){
-  const activeRoom=room;
-  await participant.setScreenShareEnabled(true,screenShareCaptureOptions(preset),{screenShareEncoding:preset.encoding});
-  if(room!==activeRoom)await participant.setScreenShareEnabled(false);
-  return
+async function reportScreenAudio(activeRoom,participant,preset,publication){
+ const isCurrent=()=>room===activeRoom&&participant.isScreenShareEnabled&&participant.getTrackPublication(LivekitClient.Track.Source.ScreenShare)===publication;
+ const deadline=Date.now()+3500;
+ while(isCurrent()){
+  if(screenAudioPublication(participant)?.track){note('Tela compartilhada com áudio.');toast('Tela e áudio compartilhados.');return}
+  if(Date.now()>=deadline){note('Tela compartilhada sem áudio.');showScreenAudioHelp(activeRoom,participant,preset);return}
+  await new Promise(resolve=>setTimeout(resolve,200));
  }
- await confirmScreenShareWithAudio(participant,preset)
+}
+async function publishScreenShare(activeRoom,participant,preset,withAudio){
+ if(room!==activeRoom)return false;
+ const options={screenShareEncoding:preset.encoding};
+ if(withAudio){
+  const presets=LivekitClient.AudioPresets;
+  Object.assign(options,{audioPreset:presets?.musicHighQualityStereo||presets?.musicStereo||presets?.music,forceStereo:true,dtx:false});
+ }
+ const publication=await participant.setScreenShareEnabled(true,screenShareCaptureOptions(preset,withAudio),options);
+ if(room!==activeRoom){await participant.setScreenShareEnabled(false);return false}
+ if(!publication||!participant.isScreenShareEnabled)return false;
+ if(withAudio)void reportScreenAudio(activeRoom,participant,preset,publication);
+ else note('Tela compartilhada sem áudio.');
+ return true;
+}
+const screenSharePending=new WeakSet();
+async function toggleScreenShare(participant,preset,retryWithAudio=false){
+ const activeRoom=room;
+ if(activeRoom?.localParticipant!==participant||screenSharePending.has(participant))return;
+ screenSharePending.add(participant);
+ try{
+  if(participant.isScreenShareEnabled){
+   closeScreenAudioHelp();await participant.setScreenShareEnabled(false);
+   if(room!==activeRoom)return;
+   note('Compartilhamento encerrado.');
+   if(!retryWithAudio)return;
+  }else if(retryWithAudio)return;
+  if(retryWithAudio||userSettings.voice.shareAudio!==false)await confirmScreenShareWithAudio(activeRoom,participant,preset);
+  else await publishScreenShare(activeRoom,participant,preset,false);
+ }catch(error){
+  if(room===activeRoom&&error?.name!=='NotAllowedError')throw error;
+ }finally{screenSharePending.delete(participant)}
 }
 async function join(c){
  if(!c.private&&ch?.id!==c.id)return;if(voiceChannel?.id===c.id&&(joining||room))return;if(room||joining)await leaveVoice();
@@ -1811,10 +1833,22 @@ function draw(){
    const label=(p.name||'?')+(p.isLocal?' (você)':'')+(v?(v.source===L.Track.Source.ScreenShare?' · Tela':' · Câmera'):'');
    const isScreenShare=v?.source===L.Track.Source.ScreenShare;t.dataset.label=label;t.classList.toggle('sp',!!p.isSpeaking);t.classList.toggle('screen-share-tile',isScreenShare);if(isScreenShare&&t.dataset.screenControlsReady!=='1'){t.dataset.screenControlsReady='1';revealTileControls(t,2600)}else if(!isScreenShare){delete t.dataset.screenControlsReady;t.classList.remove('controls-visible');clearTimeout(t._controlsTimer)}
    if(t._videoTrack!==v?.track){
-    if(t._videoTrack&&t._videoElement)t._videoTrack.detach(t._videoElement);
+    if(t._videoTrack&&t._videoElement){t._videoElement.onresize=null;t._videoTrack.detach(t._videoElement)}
     t.querySelectorAll('video,.av').forEach(e=>e.remove());
     t._videoTrack=v?.track;t._videoElement=null;
-    if(v){const video=v.track.attach();video.muted=true;video.playsInline=true;t._videoElement=video;t.prepend(video)}
+    if(v){
+     const video=v.track.attach();video.muted=true;video.playsInline=true;t._videoElement=video;t.prepend(video);
+     if(isScreenShare){
+      let dimensions=t.querySelector('.stream-dimensions');
+      if(!dimensions){dimensions=el('span',{className:'stream-dimensions',hidden:true,title:'Resolução exibida neste aparelho'});t.append(dimensions)}
+      const updateDimensions=()=>{
+       const {videoWidth:width,videoHeight:height}=video;
+       dimensions.hidden=!width||!height;
+       dimensions.textContent=dimensions.hidden?'':width+' × '+height;
+      };
+      video.onresize=updateDimensions;updateDimensions();
+     }
+    }
    }
    if(!v&&!t.querySelector('.av')){const callProfile=identity===me?.id?prof:profileCache.get(identity)||mem.find(m=>m.user_id===identity)?.profiles,photo=avatarFor(callProfile?.username||p.name||'?',84);photo.classList.add('av');t.prepend(photo)}
    let nm=t.querySelector('.nm');if(!nm){nm=el('span',{className:'nm'});t.append(nm)}nm.textContent=label+(p.isMicrophoneEnabled?'':' 🔇');
@@ -1844,7 +1878,7 @@ function draw(){
    element.dataset.volumeKey=volumeKey;pub.track.setVolume?.(Math.max(0,Math.min(1,value*outputVolume)));setRemoteAudioElementVolume(element,value*outputVolume);
   }
  }
- for(const t of [...T.children])if(!wanted.has(t.dataset.key)){if(t._videoTrack)t._videoTrack.detach(t._videoElement);const viewer=document.querySelector('#media-viewer');if(viewer&&viewer.dataset.mediaKey===t.dataset.key)viewer.close();t.remove()}
+ for(const t of [...T.children])if(!wanted.has(t.dataset.key)){clearTimeout(t._controlsTimer);if(t._videoTrack){t._videoElement.onresize=null;t._videoTrack.detach(t._videoElement)}const viewer=document.querySelector('#media-viewer');if(viewer&&viewer.dataset.mediaKey===t.dataset.key)viewer.close();t.remove()}
  for(const a of [...audio.children])if(!audioWanted.has(a.dataset.key)){a._track.detach(a);releaseRemoteAudioElement(a);a.remove()}
  T.classList.toggle('has-screen-share',!!T.querySelector('.screen-share-tile'));
  T.classList.toggle('dense-call-grid',wanted.size>=5);
@@ -1916,20 +1950,59 @@ async function applyCameraFilter(participant=room?.localParticipant){
  const publication=participant?.getTrackPublication?.(LivekitClient.Track.Source.Camera),track=publication?.track;if(!track)return;
  const key=userSettings.voice.cameraFilter||'none',current=track.getProcessor?.();if(key==='none'){if(current)await track.stopProcessor();return}if(current?.name==='roda-camera-filter-'+key)return;await track.setProcessor(createCameraFilterProcessor(key),true)
 }
-async function applyLiveMicrophoneSettings(){
- const track=room?.localParticipant?.getTrackPublication?.(LivekitClient.Track.Source.Microphone)?.track;if(track?.restartTrack)await track.restartTrack(microphoneOptions())
+async function applyLiveMicrophoneSettings(participant,previousVoice){
+ if(!participant||room?.localParticipant!==participant)return;
+ const {noiseSuppression,echoCancellation,autoGainControl}=microphoneOptions();
+ const processing={noiseSuppression,echoCancellation,autoGainControl};
+ if(Object.entries(processing).every(([key,value])=>value===(previousVoice[key]!==false)))return;
+ const track=participant.getTrackPublication(LivekitClient.Track.Source.Microphone)?.track;
+ if(track?.applyConstraints)await track.applyConstraints(processing)
 }
 async function flipCamera(participant){
  const next=devicePreferences.facingMode==='environment'?'user':'environment';devicePreferences.facingMode=next;devicePreferences.camera='';try{localStorage.setItem('roda-devices',JSON.stringify(devicePreferences))}catch{}
  if(!participant?.isCameraEnabled){toast((next==='environment'?'Câmera traseira':'Câmera frontal')+' selecionada. Ligue a câmera para usar.');return}
  await participant.setCameraEnabled(false);await participant.setCameraEnabled(true,cameraOptions());await applyCameraFilter(participant);toast(next==='environment'?'Câmera traseira ativada.':'Câmera frontal ativada.')
 }
+function createSettingsMediaPreview(dialog){
+ let current;
+ function stop(){
+  const attempt=current;
+  current=null;
+  if(!attempt)return;
+  cancelAnimationFrame(attempt.frame);
+  attempt.stream?.getTracks().forEach(track=>track.stop());
+  attempt.context?.close().catch(()=>{});
+  attempt.reset();
+ }
+ async function toggle(kind,constraints,attach,reset,onError){
+  const turningOff=current?.kind===kind;
+  stop();
+  if(turningOff||!dialog.open)return;
+  const attempt={kind,reset,frame:0};
+  current=attempt;
+  const isCurrent=()=>current===attempt&&dialog.open&&dialog.isConnected;
+  try{
+   const stream=await navigator.mediaDevices.getUserMedia(constraints);
+   if(!isCurrent()){stream.getTracks().forEach(track=>track.stop());return}
+   attempt.stream=stream;
+   attach(attempt,isCurrent);
+  }catch{
+   if(!isCurrent())return;
+   stop();
+   onError();
+  }
+ }
+ dialog.addEventListener('close',stop);
+ return {stop,toggle};
+}
 function openSettings(initialPage='account'){
  if(pushToTalk){releasePushToTalk(true);draw()}
  if(document.querySelector('.settings-dialog'))return;
  const dialog=el('dialog',{className:'settings-dialog app-settings',ariaLabel:'Configurações do Roda'}),content=el('div',{className:'settings-main'}),nav=el('nav',{className:'settings-nav',ariaLabel:'Categorias de configurações'}),search=el('input',{className:'settings-search',placeholder:'Buscar configurações',ariaLabel:'Buscar configurações'});
- let draft=copyValue(userSettings),profileDraft={username:prof.username,display_name:prof.display_name||'',pronouns:prof.pronouns||'',bio:prof.bio||'',accent_color:prof.accent_color||'#f5b942',status:prof.status||'online',custom_status:prof.custom_status||''},savedSnapshot='',page=initialPage,stream,context,frame;
- const snapshot=()=>JSON.stringify({draft,profileDraft}),stopMedia=()=>{cancelAnimationFrame(frame);stream?.getTracks().forEach(t=>t.stop());stream=null;context?.close().catch(()=>{});context=null},isDirty=()=>snapshot()!==savedSnapshot;
+ let draft=copyValue(userSettings),profileDraft={username:prof.username,display_name:prof.display_name||'',pronouns:prof.pronouns||'',bio:prof.bio||'',accent_color:prof.accent_color||'#f5b942',status:prof.status||'online',custom_status:prof.custom_status||''},savedSnapshot='',page=initialPage;
+ const preview=createSettingsMediaPreview(dialog);
+ const snapshot=()=>JSON.stringify({draft,profileDraft}),isDirty=()=>snapshot()!==savedSnapshot;
+ const stopMedia=()=>preview.stop();
  const bar=el('div',{className:'unsaved-bar',hidden:true},el('span',{textContent:'Cuidado, você tem alterações não salvas!'}));
  const status=el('p',{className:'setting-status',role:'status'}),reset=el('button',{textContent:'Redefinir'}),save=el('button',{className:'pri',textContent:'Salvar alterações'});bar.append(reset,save);
  const mark=()=>{bar.hidden=!isDirty();status.textContent=''};
@@ -1958,8 +2031,32 @@ function openSettings(initialPage='account'){
     inputDevice.onchange=()=>{devicePreferences.input=inputDevice.value;try{localStorage.setItem('roda-devices',JSON.stringify(devicePreferences))}catch{}};outputDevice.onchange=()=>setAudioOutputDevice(outputDevice.value);cameraDevice.onchange=()=>{devicePreferences.camera=cameraDevice.value;try{localStorage.setItem('roda-devices',JSON.stringify(devicePreferences))}catch{}};facingDevice.onchange=()=>{devicePreferences.facingMode=facingDevice.value;devicePreferences.camera='';cameraDevice.value='';try{localStorage.setItem('roda-devices',JSON.stringify(devicePreferences))}catch{}status.textContent='Câmera '+(facingDevice.value==='environment'?'traseira':'frontal')+' selecionada para este aparelho.'};fillDevices();
    const range=el('input',{type:'range',min:0,max:1,step:.01,value:draft.voice.outputVolume}),percent=el('span',{textContent:Math.round(draft.voice.outputVolume*100)+'%'});range.oninput=()=>{draft.voice.outputVolume=Number(range.value);percent.textContent=Math.round(draft.voice.outputVolume*100)+'%';mark()};
    const meter=el('span'),test=el('button',{className:'pri',textContent:'Testar microfone'}),camera=el('button',{textContent:'Prévia da câmera'}),video=el('video',{className:'device-preview',autoplay:true,muted:true,playsInline:true,hidden:true});
-   test.onclick=async()=>{if(stream){stopMedia();meter.style.width='0';test.textContent='Testar microfone';return}try{stream=await navigator.mediaDevices.getUserMedia({audio:{deviceId:devicePreferences.input?{exact:devicePreferences.input}:undefined,noiseSuppression:draft.voice.noiseSuppression,echoCancellation:draft.voice.echoCancellation,autoGainControl:draft.voice.autoGainControl}});context=new AudioContext();const analyser=context.createAnalyser(),data=new Uint8Array(256);analyser.fftSize=256;context.createMediaStreamSource(stream).connect(analyser);const tick=()=>{analyser.getByteTimeDomainData(data);let sum=0;for(const value of data)sum+=(value-128)**2;meter.style.width=Math.min(100,Math.sqrt(sum/data.length)*4)+'%';frame=requestAnimationFrame(tick)};tick();test.textContent='Parar teste'}catch{status.textContent='Não foi possível acessar o microfone.'}};
-    camera.onclick=async()=>{stopMedia();try{stream=await navigator.mediaDevices.getUserMedia({video:cameraOptions()});video.srcObject=stream;video.hidden=false;video.style.transform=draft.voice.mirrorCamera&&devicePreferences.facingMode!=='environment'?'scaleX(-1)':'';video.style.filter=CAMERA_FILTERS[draft.voice.cameraFilter||'none']?.css||'none'}catch{status.textContent='Não foi possível acessar a câmera.'}};
+   test.onclick=()=>{
+    status.textContent='';
+    return preview.toggle('microphone',{audio:{deviceId:devicePreferences.input?{exact:devicePreferences.input}:undefined,noiseSuppression:draft.voice.noiseSuppression,echoCancellation:draft.voice.echoCancellation,autoGainControl:draft.voice.autoGainControl}},(attempt,isCurrent)=>{
+     attempt.context=new AudioContext();
+     const analyser=attempt.context.createAnalyser(),data=new Uint8Array(256);
+     analyser.fftSize=256;
+     attempt.context.createMediaStreamSource(attempt.stream).connect(analyser);
+     const tick=()=>{
+      if(!isCurrent())return;
+      analyser.getByteTimeDomainData(data);
+      let sum=0;for(const value of data)sum+=(value-128)**2;
+      meter.style.width=Math.min(100,Math.sqrt(sum/data.length)*4)+'%';
+      attempt.frame=requestAnimationFrame(tick);
+     };
+     tick();test.textContent='Parar teste';
+    },()=>{meter.style.width='0';test.textContent='Testar microfone'},()=>{status.textContent='Não foi possível acessar o microfone.'});
+   };
+   camera.onclick=()=>{
+    status.textContent='';
+    return preview.toggle('camera',{video:cameraOptions()},({stream})=>{
+     video.srcObject=stream;video.hidden=false;
+     video.style.transform=draft.voice.mirrorCamera&&devicePreferences.facingMode!=='environment'?'scaleX(-1)':'';
+     video.style.filter=CAMERA_FILTERS[draft.voice.cameraFilter||'none']?.css||'none';
+     camera.textContent='Parar prévia';
+    },()=>{video.srcObject=null;video.hidden=true;camera.textContent='Prévia da câmera'},()=>{status.textContent='Não foi possível acessar a câmera.'});
+   };
    body=el('div',{},devices,el('hr'),el('label',{textContent:'Volume de saída'}),percent,range,el('div',{className:'settings-grid'},selectField('Qualidade da tela',draft.voice.screenResolution,v=>draft.voice.screenResolution=v,SCREEN_RESOLUTION_OPTIONS),selectField('Quadros por segundo',String(draft.voice.screenFps),v=>draft.voice.screenFps=Number(v),[['15','15 FPS'],['30','30 FPS'],['60','60 FPS (720p/1080p)']])),selectField('Tecla para apertar e falar',draft.voice.talkKey||'KeyV',v=>draft.voice.talkKey=v,TALK_KEYS),checkField('Compartilhar áudio do sistema',draft.voice.shareAudio,v=>draft.voice.shareAudio=v),checkField('Sons de entrada, saída e chamada',draft.voice.callSounds,v=>draft.voice.callSounds=v),checkField('Supressão de ruído',draft.voice.noiseSuppression,v=>draft.voice.noiseSuppression=v),checkField('Cancelamento de eco',draft.voice.echoCancellation,v=>draft.voice.echoCancellation=v),checkField('Controle automático de ganho',draft.voice.autoGainControl,v=>draft.voice.autoGainControl=v),checkField('Espelhar minha câmera',draft.voice.mirrorCamera,v=>draft.voice.mirrorCamera=v),selectField('Filtro da webcam',draft.voice.cameraFilter||'none',v=>{draft.voice.cameraFilter=v;video.style.filter=CAMERA_FILTERS[v]?.css||'none'},Object.entries(CAMERA_FILTERS).map(([key,item])=>[key,item.label])),el('p',{className:'muted',textContent:'Ruído, eco e ganho são aplicados imediatamente ao microfone da chamada. O filtro da webcam também é enviado aos participantes.'}),el('div',{className:'settings-row'},test,camera),el('div',{className:'mic-meter',ariaHidden:'true'},meter),video);
    }else if(page==='notifications'){
     const permission=systemNotificationState();body=el('div',{},el('div',{className:'settings-card'},el('h3',{textContent:'Avisos dentro do Roda'}),el('p',{textContent:'Ativos. Chamadas privadas sempre aparecem na tela do Roda, mesmo quando o Windows ou o navegador bloqueia avisos externos.'}),el('button',{className:'pri',textContent:'Ativar e testar som interno',onclick:async()=>{await unlockCallAudio(!nativeWindows);if(nativeWindows){notifyNativeCallRinging(true,'Teste de chamada');setTimeout(()=>notifyNativeCallRinging(false),3200)}pushAppNotification('Teste concluído','Os avisos internos e o toque estão ativos neste aparelho.','test');status.textContent='Som de chamada testado.'}})),el('div',{className:'settings-card'},el('h3',{textContent:'Avisos do sistema'}),el('p',{textContent:permission.text}),el('button',{textContent:permission.action,onclick:enableCallNotifications})),checkField('Notificações na área de trabalho',draft.notifications.desktop,v=>draft.notifications.desktop=v),checkField('Tocar ao receber chamada privada',draft.notifications.calls,v=>draft.notifications.calls=v),checkField('Som de mensagens',draft.notifications.messages,v=>draft.notifications.messages=v),checkField('Sons ao entrar e sair da voz',draft.notifications.voice,v=>draft.notifications.voice=v));
@@ -1976,14 +2073,14 @@ function openSettings(initialPage='account'){
     infoCard('🔐','Como os dados são protegidos','O acesso é controlado pela sua conta e pelas permissões dos servidores. Áudio e vídeo são transmitidos durante a chamada; mantenha sua senha em segredo e encerre sessões em aparelhos compartilhados.','Use uma senha exclusiva','Revise convites e permissões antes de entrar','Denuncie conteúdo ou comportamento inadequado'),
     infoCard('📄','Seus direitos','Pela LGPD, você pode solicitar confirmação do tratamento, acesso, correção e, quando aplicável, exclusão, portabilidade, informação sobre compartilhamento e revisão ou revogação de consentimento. Procure o responsável pelo Roda para exercer esses direitos.'),
     el('p',{className:'security-note',textContent:'Este resumo é informativo e não substitui uma política de privacidade completa nem orientação jurídica.'}),
-    el('div',{className:'security-actions'},report,el('button',{className:'dg',textContent:'Sair da conta',onclick:()=>{dialog.remove();sb.auth.signOut()}}))
+    el('div',{className:'security-actions'},report,el('button',{className:'dg',textContent:'Sair da conta',onclick:()=>{stopMedia();dialog.remove();sb.auth.signOut()}}))
    );
   }
   content.replaceChildren(heading(pageNodes[page]?.[1]||'Configurações'),body,status,bar);bar.hidden=!isDirty();const mobileCategory=nav.querySelector('.settings-mobile-category');if(mobileCategory)mobileCategory.value=page;
  }
  savedSnapshot=snapshot();
  reset.onclick=()=>{draft=copyValue(userSettings);profileDraft={username:prof.username,display_name:prof.display_name||'',pronouns:prof.pronouns||'',bio:prof.bio||'',accent_color:prof.accent_color||'#f5b942',status:prof.status||'online',custom_status:prof.custom_status||''};savedSnapshot=snapshot();render()};
- save.onclick=async()=>{if(!profileDraft.username.trim())return;save.disabled=true;status.textContent='Salvando…';try{const profileValues={username:profileDraft.username.trim(),display_name:profileDraft.display_name.trim()||null,pronouns:profileDraft.pronouns.trim()||null,bio:profileDraft.bio.trim()||null,accent_color:profileDraft.accent_color,status:profileDraft.status,custom_status:profileDraft.custom_status.trim()||null};const{data,error}=await sb.from('profiles').update(profileValues).eq('id',me.id).select('*').single();if(error)throw error;await persistUserSettings(draft);if(room?.localParticipant?.isMicrophoneEnabled)await applyLiveMicrophoneSettings();if(room?.localParticipant?.isCameraEnabled)await applyCameraFilter();prof={...prof,...data};profileCache.set(me.id,prof);await trackOwnPresence();savedSnapshot=snapshot();mark();status.textContent='Configurações salvas, sincronizadas e aplicadas à chamada.';if(viewMode==='server'){drawChs();drawMem()}else if(viewMode==='home')showHome();else homeSidebar()}catch(error){status.textContent=error?.message?.includes('user_settings')?'A atualização do banco de configurações ainda não foi aplicada.':'Não foi possível salvar as configurações.'}finally{save.disabled=false}};
+ save.onclick=async()=>{if(!profileDraft.username.trim())return;save.disabled=true;const participant=room?.localParticipant,previousVoice=userSettings.voice;status.textContent='Salvando…';try{const profileValues={username:profileDraft.username.trim(),display_name:profileDraft.display_name.trim()||null,pronouns:profileDraft.pronouns.trim()||null,bio:profileDraft.bio.trim()||null,accent_color:profileDraft.accent_color,status:profileDraft.status,custom_status:profileDraft.custom_status.trim()||null};const{data,error}=await sb.from('profiles').update(profileValues).eq('id',me.id).select('*').single();if(error)throw error;await persistUserSettings(draft);await applyLiveMicrophoneSettings(participant,previousVoice);if(room?.localParticipant?.isCameraEnabled)await applyCameraFilter();prof={...prof,...data};profileCache.set(me.id,prof);await trackOwnPresence();savedSnapshot=snapshot();mark();status.textContent='Configurações salvas, sincronizadas e aplicadas à chamada.';if(viewMode==='server'){drawChs();drawMem()}else if(viewMode==='home')showHome();else homeSidebar()}catch(error){status.textContent=error?.message?.includes('user_settings')?'A atualização do banco de configurações ainda não foi aplicada.':'Não foi possível salvar as configurações.'}finally{save.disabled=false}};
  let lastGroup='';for(const [id,[group,label]] of Object.entries(pageNodes)){if(group!==lastGroup){nav.append(el('span',{className:'settings-group',textContent:group}));lastGroup=group}const button=el('button',{textContent:label,onclick:()=>{page=id;render()}});button.dataset.page=id;nav.append(button)}
  nav.append(el('select',{className:'settings-mobile-category',ariaLabel:'Categoria de configurações',value:page,onchange:event=>{page=event.target.value;render();content.scrollTop=0}},...Object.entries(pageNodes).map(([id,[group,label]])=>el('option',{value:id,textContent:group+' · '+label,selected:id===page}))));
  search.oninput=()=>{const term=search.value.trim().toLowerCase();nav.querySelectorAll('button[data-page]').forEach(b=>b.hidden=!!term&&!b.textContent.toLowerCase().includes(term));nav.querySelectorAll('.settings-group').forEach(g=>g.hidden=!!term)};
@@ -2373,7 +2470,7 @@ async function openDM(peer){
   context=null;contextPosition=null;contextBar.hidden=true;delete box.dataset.historyPreview;history.hidden=contextHistoryHidden;
   renderMessages();
   if(windowList&&position)windowList.restore(position);else box.scrollTop=previous;
-  search.focus();
+  search.focus({preventScroll:true});
  }});
  const contextBar=el('div',{className:'chat-tools',hidden:true},el('span',{className:'muted',textContent:'Trecho do histórico'}),returnButton);
  const picker=createAttachmentPicker(),rows=new Map();

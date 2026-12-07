@@ -11,6 +11,7 @@ window.createHistoryWindow = function createHistoryWindow(box, rows, renderRow, 
  box.style.display='block';
  box.style.overflowAnchor='none';
  content.setAttribute('role','list');
+ content.className='msg-history-window';
 
  const estimate=64, overscan=480;
  const measured=new Map(),mounted=new Map();

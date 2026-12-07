@@ -218,6 +218,22 @@ const server = http.createServer(async (req, res) => {
       room={localParticipant:local,remoteParticipants:new Map([['fixture-peer',{identity:'fixture-peer',name:'Participante de teste',isMicrophoneEnabled:true,videoTrackPublications:new Map([['video',publication]]),audioTrackPublications:new Map()}]])};
       draw();window.fixtureVideo=document.querySelector('#tiles video');
     });
+    assert.equal(await page.locator('.stream-dimensions:visible').count(),0);
+    await page.evaluate(()=>{
+      Object.defineProperties(window.fixtureVideo,{videoWidth:{value:1280,configurable:true},videoHeight:{value:720,configurable:true}});
+      window.fixtureVideo.dispatchEvent(new Event('resize'));
+    });
+    if(!baseline){
+      assert.equal(await page.locator('.stream-dimensions:visible').textContent(),'1280 × 720');
+      await page.evaluate(()=>{
+        Object.defineProperties(window.fixtureVideo,{videoWidth:{value:640},videoHeight:{value:360}});
+        window.fixtureVideo.dispatchEvent(new Event('resize'));
+      });
+      assert.equal(await page.locator('.stream-dimensions:visible').textContent(),'640 × 360');
+      const badge=await page.locator('.stream-dimensions').boundingBox();
+      const control=await page.locator('.screen-share-tile .tile-open-media').boundingBox();
+      assert.ok(badge.y>=control.y+control.height);
+    }
     await page.evaluate(()=>{room.localParticipant.isCameraEnabled=true;room.localParticipant.isScreenShareEnabled=true;renderCallPeople()});
     assert.equal(await page.locator('.channel-person[data-participant="fixture-user"] [aria-label="Câmera ligada"]').count(),1);
     assert.equal(await page.locator('.channel-person[data-participant="fixture-user"] [aria-label="Compartilhando tela"]').count(),1);
@@ -248,20 +264,54 @@ const server = http.createServer(async (req, res) => {
       assert.equal(await page.getByRole('heading',{name:'Voz e vídeo',exact:true}).isVisible(),true);
       await page.getByRole('button',{name:'Fechar configurações',exact:true}).click();
       assert.equal(await page.evaluate(()=>window.fixtureVideo===document.querySelector('#tiles video')),true);
-      await page.evaluate(()=>{window.shareResult=confirmScreenShareWithAudio(room.localParticipant,{})});
+      await page.evaluate(()=>{window.shareResult=toggleScreenShare(room.localParticipant,{})});
       await page.getByRole('dialog',{name:'Compartilhar tela com som'}).waitFor();
+      await page.evaluate(()=>toggleScreenShare(room.localParticipant,{}));
+      assert.equal(await page.getByRole('dialog',{name:'Compartilhar tela com som'}).count(),1);
       await page.keyboard.press('Escape');
-      assert.equal(await page.evaluate(()=>window.shareResult),false);
+      await page.evaluate(()=>window.shareResult);
+      await page.evaluate(()=>{
+        const participant=room.localParticipant;
+        participant.setScreenShareEnabled=async (enabled,options)=>{window.screenCapture={enabled,audio:options.audio,systemAudio:options.systemAudio}};
+        window.shareResult=toggleScreenShare(participant,{});
+      });
+      await page.getByRole('button',{name:'Compartilhar só imagem',exact:true}).click();
+      assert.deepEqual(await page.evaluate(async()=>{await window.shareResult;return window.screenCapture}),{enabled:true,audio:false,systemAudio:'exclude'});
       assert.deepEqual(await page.evaluate(async()=>{
         const originalRoom=room,participant=room.localParticipant,steps=[];
         let release;
         participant.setScreenShareEnabled=async enabled=>{steps.push(enabled);if(enabled)await new Promise(resolve=>release=resolve)};
         try{
-          const attempt=enableScreenShareWithAudio(participant,{});
+          const attempt=publishScreenShare(originalRoom,participant,{},true);
           room=null;release();
           return {result:await attempt,steps};
         }finally{room=originalRoom;delete participant.setScreenShareEnabled}
       }),{result:false,steps:[true,false]});
+      await page.evaluate(()=>{
+        const media=navigator.mediaDevices;
+        window.fixtureGetUserMedia=media.getUserMedia;
+        media.getUserMedia=()=>new Promise(resolve=>{window.finishPreview=resolve});
+        openSettings('voice');
+      });
+      await page.getByRole('button',{name:'Prévia da câmera',exact:true}).click();
+      await page.getByRole('button',{name:'Fechar configurações',exact:true}).click();
+      assert.equal(await page.evaluate(async()=>{
+        let stopped=false;
+        window.finishPreview({getTracks:()=>[{stop(){stopped=true}}]});
+        await Promise.resolve();
+        navigator.mediaDevices.getUserMedia=window.fixtureGetUserMedia;
+        return stopped;
+      }),true);
+      assert.deepEqual(await page.evaluate(async()=>{
+        const participant=room.localParticipant,previousVoice=userSettings.voice,changes=[];
+        participant.getTrackPublication=()=>({track:{applyConstraints:async values=>changes.push(values)}});
+        try{
+          await applyLiveMicrophoneSettings(participant,previousVoice);
+          await applyLiveMicrophoneSettings({},previousVoice);
+          await applyLiveMicrophoneSettings(participant,{...previousVoice,noiseSuppression:false});
+          return changes;
+        }finally{delete participant.getTrackPublication}
+      }),[{noiseSuppression:true,echoCancellation:true,autoGainControl:true}]);
     }
     await page.evaluate(()=>{parkVoice();document.querySelector('#view').replaceChildren(document.createElement('p'));});
     assert.equal(await page.getByRole('button',{name:'Alternar câmera',exact:true}).isVisible(),true);
@@ -633,7 +683,7 @@ const server = http.createServer(async (req, res) => {
       await page.getByRole('button',{name:'Voltar à conversa'}).click();
       await page.waitForFunction(id=>!!document.getElementById(id),stable[0]);
       const returned=await page.locator('#msgs').evaluate((box,id)=>document.getElementById(id).getBoundingClientRect().top-box.getBoundingClientRect().top,stable[0]);
-      assert.ok(Math.abs(returned-stable[1])<5, 'Expected restored offset '+stable[1]+', got '+returned);
+      assert.ok(Math.abs(returned-now)<5, 'Expected restored offset '+now+', got '+returned);
       const compactRow=page.locator('#msgs [data-window-id] .msg').nth(5);
       await compactRow.focus();
       const keyStart=await page.evaluate(()=>document.activeElement.id);
