@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process');
 const { chromium } = require('C:/Users/Honorio/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const root = path.resolve(__dirname, '..');
 const baseline=process.argv.includes('--baseline');
-const baselineAssets=baseline?new Map(['index.html','assets/styles/theme-roda-yellow.css','assets/styles/theme.css','assets/message-menu.js'].map(file=>[
+const baselineAssets=baseline?new Map(['index.html','assets/styles/theme-roda-yellow.css','assets/styles/theme.css','assets/message-menu.js','assets/history-window.js'].map(file=>[
   file,execFileSync('git',['show',(process.env.RODA_BASE_REF||'c562e3d')+':'+file],{cwd:root})
 ])):null;
 const capture=process.argv.includes('--capture');
@@ -174,6 +174,21 @@ const server = http.createServer(async (req, res) => {
     const metric=(data,name)=>data.metrics.find(m=>m.name===name)?.value;
     console.log(JSON.stringify({settingsMedianMs:durations[10],settingsP95Ms:durations[19],taskCpuMs:(metric(after,'TaskDuration')-metric(before,'TaskDuration'))*1000,jsHeapMiB:metric(after,'JSHeapUsedSize')/1048576,loadMs:await page.evaluate(()=>performance.getEntriesByType('navigation')[0].loadEventEnd)},null,2));
     if(process.argv.includes('--performance')){
+      const frameGaps=await page.evaluate(async()=>{
+        const gaps=[];
+        let previous=await new Promise(requestAnimationFrame);
+        const pages=['appearance','voice','accessibility'];
+        for(let index=0;index<24;index++){
+          openSettings(pages[index%pages.length]);
+          const next=await new Promise(requestAnimationFrame);
+          gaps.push(next-previous);previous=next;
+          document.querySelector('[aria-label="Fechar configurações"]').click();
+        }
+        gaps.sort((a,b)=>a-b);
+        return {p95Ms:gaps[Math.ceil(gaps.length*.95)-1],over25Ms:gaps.filter(gap=>gap>25).length,total:gaps.length};
+      });
+      await session.send('HeapProfiler.collectGarbage');
+      const retained=await session.send('Performance.getMetrics');
       const historyBuildMs=await page.evaluate(()=>{
         const timings=[];
         for(let trial=0;trial<7;trial++){
@@ -193,7 +208,7 @@ const server = http.createServer(async (req, res) => {
       const pids=processInfo.map(process=>process.id).filter(Number.isSafeInteger).join(',');
       const workingSet=execFileSync('powershell.exe',['-NoProfile','-Command',
         '(Get-Process -Id '+pids+' -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum'],{encoding:'utf8'}).trim();
-      console.log(JSON.stringify({...timing,historyBuildMs,browserWorkingSetSumMiB:Number(workingSet)/1048576}));
+      console.log(JSON.stringify({...timing,historyBuildMs,frameGaps,heapAfterGcMiB:metric(retained,'JSHeapUsedSize')/1048576,browserWorkingSetSumMiB:Number(workingSet)/1048576}));
       assert.deepEqual(errors,[]);return;
     }
     await fs.mkdir(path.join(root,'bin'),{recursive:true});
@@ -260,8 +275,57 @@ const server = http.createServer(async (req, res) => {
       await videos.click();
       assert.equal(await page.locator('#tiles>.tile:visible').count(),6);
       assert.equal(await page.evaluate(()=>window.fixtureVideo===document.querySelector('#tiles video')),true);
+      const original=page.locator('.screen-share-tile').first();
+      await original.getByRole('button',{name:'Ajustar volumes de Participante de teste'}).click();
+      const voice=original.getByRole('slider',{name:'Voz da pessoa de Participante de teste'});
+      const systemAudio=original.getByRole('slider',{name:'Áudio da tela de Participante de teste'});
+      await voice.fill('0.65');
+      await original.getByRole('button',{name:'Silenciar ou restaurar Voz da pessoa de Participante de teste'}).click();
+      assert.equal(await voice.inputValue(),'0');
+      assert.equal(await systemAudio.inputValue(),'1');
+      await original.getByRole('button',{name:'Silenciar ou restaurar Voz da pessoa de Participante de teste'}).click();
+      assert.equal(await voice.inputValue(),'0.65');
+      await page.keyboard.press('Escape');
+      assert.equal(await voice.isVisible(),false);
+      await page.evaluate(()=>{
+        const guest=room.remoteParticipants.get('fixture-guest-1');
+        guest.videoTrackPublications.set('second',{trackSid:'second',source:LivekitClient.Track.Source.ScreenShare,
+         track:{attach:()=>document.createElement('video'),detach:()=>[]}});
+        draw();
+      });
+      const streams=page.getByRole('combobox',{name:'Transmissão em destaque'});
+      await streams.selectOption('fixture-guest-1:second');
+      assert.equal(await page.locator('.screen-share-tile.big').getAttribute('data-key'),'fixture-guest-1:second');
+      await streams.selectOption('fixture-peer:fixture-video');
+      assert.equal(await page.locator('.screen-share-tile.big').getAttribute('data-key'),'fixture-peer:fixture-video');
+      assert.equal(await page.evaluate(()=>window.fixtureVideo===document.querySelector('#tiles video')),true);
+      if(capture)await page.screenshot({path:screenshotPath('roda-multiplas-transmissoes')});
+      await page.getByRole('button',{name:'Voltar à grade de participantes'}).click();
+      assert.equal(await streams.inputValue(),'');
+      await page.evaluate(()=>{room.remoteParticipants.get('fixture-guest-1').videoTrackPublications.clear();draw()});
+      assert.equal(await streams.isVisible(),false);
       await page.getByRole('button',{name:'Configurações de voz e vídeo',exact:true}).click();
       assert.equal(await page.getByRole('heading',{name:'Voz e vídeo',exact:true}).isVisible(),true);
+      assert.equal(await page.getByRole('slider',{name:'Limiar do microfone em dBFS'}).isDisabled(),true);
+      assert.equal(await page.getByRole('meter',{name:'Intensidade do microfone em dBFS'}).isVisible(),true);
+      assert.ok(await page.evaluate(async()=>{
+        const context=new AudioContext(),oscillator=context.createOscillator(),source=context.createMediaStreamDestination();
+        oscillator.connect(source);oscillator.start();
+        const gate=createMicrophoneGate(-45);
+        try{
+          await context.resume();
+          const raw=source.stream.getAudioTracks()[0],options={track:raw,audioContext:context};
+          await gate.init(options);
+          const processed=gate.isActive()&&gate.processedTrack?.kind==='audio'&&gate.processedTrack.readyState==='live';
+          await context.suspend();
+          await gate.restart(options);
+          return processed&&!gate.isActive()&&gate.processedTrack===raw&&raw.readyState==='live';
+        }finally{
+          await gate.destroy();oscillator.stop();
+          source.stream.getTracks().forEach(track=>track.stop());
+          await context.close();
+        }
+      }));
       await page.getByRole('button',{name:'Fechar configurações',exact:true}).click();
       assert.equal(await page.evaluate(()=>window.fixtureVideo===document.querySelector('#tiles video')),true);
       await page.evaluate(()=>{window.shareResult=toggleScreenShare(room.localParticipant,{})});
