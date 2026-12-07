@@ -121,6 +121,10 @@ main{background:#1a1a1e;min-height:0}header{min-height:55px;padding:10px 20px;bo
 .tile-volume-panel .tile-volume input{flex:1;width:0;min-width:2rem}
 .tile-volume-panel .media-viewer-mute{padding:.4rem;min-width:36px}
 #call-stream{max-width:min(100%,16rem);text-overflow:ellipsis}
+.profile-trigger{display:inline-block;border:0;background:transparent;color:inherit;padding:0;text-align:start;font:inherit;font-weight:700;max-width:100%;min-height:0}
+.profile-trigger:hover{background:transparent;text-decoration:underline;text-underline-offset:.22em}
+.member-copy .profile-trigger{font-size:var(--font-sm)}
+#peer-profile .peer-profile-identity,#peer-profile .peer-profile-about{width:100%;text-align:start;overflow-wrap:anywhere}
 </style><link rel="stylesheet" href="assets/styles/theme-roda-yellow.css?v=52"></head><body>
 <button id="install-app" class="pri" hidden style="position:fixed;right:18px;bottom:18px;z-index:40;box-shadow:0 8px 28px #0008">⬇ Instalar Roda</button>
 <section id="auth" aria-label="Acesso ao Roda">
@@ -316,7 +320,7 @@ sb.auth.onAuthStateChange((event,session)=>{
  if(event==='PASSWORD_RECOVERY'){recovering=true;setTimeout(()=>{setAuthMode('recovery');$('#app').hidden=true;$('#auth').hidden=false},0);return}
  if(recovering&&session)return;
  if(session)setTimeout(()=>start(session.user).catch(()=>authErr('Não foi possível carregar sua conta. Recarregue a página.')),0);
- else{stopSocial();stopUserPresence();stopPrivateCallSignals();stopMessageNotifications();friendsCache=[];profileCache.clear();leaveVoice();if(rt){sb.removeChannel(rt);rt=null}me=null;prof=null;srv=null;ch=null;serverAttempt++;$('#app').hidden=true;$('#auth').hidden=false}
+ else{document.querySelector('#peer-profile[open]')?.close();stopSocial();stopUserPresence();stopPrivateCallSignals();stopMessageNotifications();friendsCache=[];profileCache.clear();leaveVoice();if(rt){sb.removeChannel(rt);rt=null}me=null;prof=null;srv=null;ch=null;serverAttempt++;$('#app').hidden=true;$('#auth').hidden=false}
 });
 
 async function start(u){if(me?.id===u.id)return;me=u;
@@ -1010,7 +1014,7 @@ async function removeServerMember(userId,name){
  if(me?.id===account)toast(needsReview?'Membro removido. Revise os acessos nas salas de voz privadas.':'Membro removido.');
 
 }
-function drawMem(){const area=$('#mem'),groups=[['ADMINISTRAÇÃO',mem.filter(m=>m.role==='admin'||m.user_id===srv?.owner)],['MEMBROS',mem.filter(m=>m.role!=='admin'&&m.user_id!==srv?.owner)]];area.replaceChildren(el('b',{className:'member-panel-title',textContent:'Membros — '+mem.length}),...groups.flatMap(([title,items])=>items.length?[el('div',{className:'member-role-title',textContent:title+' — '+items.length}),...items.map(m=>{const n=m.profiles?.username||'?',label=m.profiles?tagged(m.profiles):n,assigned=roles.find(r=>r.id===memberRoles.find(item=>item.user_id===m.user_id)?.role_id),role=m.user_id===srv?.owner?'Dono':(assigned?.name||(m.role==='admin'?'Administrador':'Membro')),roleControl=isAdm()&&m.user_id!==srv?.owner?el('select',{className:'member-role-select',title:'Alterar cargo de '+n,ariaLabel:'Alterar cargo de '+n,onchange:event=>setMemberRole(m.user_id,event.target.value,event.target)},el('option',{value:'',textContent:'Sem cargo',selected:!assigned}),...roles.filter(r=>!r.can_moderate_members||srv.owner===me.id||r.id===assigned?.id).map(r=>el('option',{value:r.id,textContent:r.name,selected:r.id===assigned?.id}))):null;return el('div',{className:'mi'},el('div',{className:'avw'},ava(n,34),el('span',{className:'dot '+effectivePresenceStatus(m.user_id,m.profiles?.status)})),el('span',{className:'member-copy'},el('b',{className:'truncate',textContent:label,title:label}),el('small',{className:'member-role-badge '+(role!=='Membro'?'staff':''),textContent:role,...(assigned?{style:'border-inline-start:3px solid '+roleColor(assigned)}:{})}),...(roleControl?[roleControl]:[])),...(m.user_id!==me.id?[el('button',{className:'report-button',textContent:'⚑',title:'Denunciar '+n,ariaLabel:'Denunciar perfil de '+n,onclick:()=>reportTarget('user',m.user_id,'perfil')})]:[]),...(canRemoveServerMember(m)?
+function drawMem(){const area=$('#mem'),groups=[['ADMINISTRAÇÃO',mem.filter(m=>m.role==='admin'||m.user_id===srv?.owner)],['MEMBROS',mem.filter(m=>m.role!=='admin'&&m.user_id!==srv?.owner)]];area.replaceChildren(el('b',{className:'member-panel-title',textContent:'Membros — '+mem.length}),...groups.flatMap(([title,items])=>items.length?[el('div',{className:'member-role-title',textContent:title+' — '+items.length}),...items.map(m=>{const n=m.profiles?.username||'?',label=m.profiles?tagged(m.profiles):n,assigned=roles.find(r=>r.id===memberRoles.find(item=>item.user_id===m.user_id)?.role_id),role=m.user_id===srv?.owner?'Dono':(assigned?.name||(m.role==='admin'?'Administrador':'Membro')),roleControl=isAdm()&&m.user_id!==srv?.owner?el('select',{className:'member-role-select',title:'Alterar cargo de '+n,ariaLabel:'Alterar cargo de '+n,onchange:event=>setMemberRole(m.user_id,event.target.value,event.target)},el('option',{value:'',textContent:'Sem cargo',selected:!assigned}),...roles.filter(r=>!r.can_moderate_members||srv.owner===me.id||r.id===assigned?.id).map(r=>el('option',{value:r.id,textContent:r.name,selected:r.id===assigned?.id}))):null;return el('div',{className:'mi'},el('div',{className:'avw'},ava(n,34),el('span',{className:'dot '+effectivePresenceStatus(m.user_id,m.profiles?.status)})),el('span',{className:'member-copy'},m.profiles?userProfileButton(m.user_id,label,n):el('b',{textContent:label}),el('small',{className:'member-role-badge '+(role!=='Membro'?'staff':''),textContent:role,...(assigned?{style:'border-inline-start:3px solid '+roleColor(assigned)}:{})}),...(roleControl?[roleControl]:[])),...(m.user_id!==me.id?[el('button',{className:'report-button',textContent:'⚑',title:'Denunciar '+n,ariaLabel:'Denunciar perfil de '+n,onclick:()=>reportTarget('user',m.user_id,'perfil')})]:[]),...(canRemoveServerMember(m)?
  [el('button',{className:'dg',textContent:'✕',title:'Remover membro',ariaLabel:'Remover '+n,onclick:()=>removeServerMember(m.user_id,n)})]:[]))})]:[]))}
 const shut=()=>{$('#side').classList.remove('open');$('#mem').classList.remove('open');document.body.classList.remove('dw')};
 const dw=id=>{const e=$(id),o=!e.classList.contains('open');shut();e.classList.toggle('open',o);document.body.classList.toggle('dw',o)};
@@ -1157,7 +1161,7 @@ function scheduleMessageDelete(message){if(pendingMessageDeletes.has(message.id)
  if(mine)tools.append(el('button',{textContent:'Editar',onclick:async()=>{const v=await ask('Editar mensagem',[{label:'Mensagem',value:m.content,max:2000}]);if(v&&v[0])await sb.from('messages').update({content:v[0],edited:true,edited_at:new Date().toISOString()}).eq('id',m.id)}}));
  if(isAdm())tools.append(el('button',{textContent:m.pinned?'Desafixar':'Fixar',onclick:()=>sb.from('messages').update({pinned:!m.pinned}).eq('id',m.id)}));
   if(mine||isAdm())tools.append(el('button',{className:'dg',textContent:'Excluir',onclick:()=>scheduleMessageDelete(m)}));
- d.append(ava(n),el('div',{style:'min-width:0'},...(reply?[el('div',{className:'muted',textContent:'↳ '+(names[reply.user_id]||'?')+': '+reply.content.slice(0,90)})]:[]),el('div',{},el('b',{textContent:(m.pinned?'📌 ':'')+n}),el('small',{textContent:chatTime(m.created_at)+((m.edited||m.edited_at)?' (editada)':'')})),messageBodyNode(m)),tools,el('button',{className:'message-menu-trigger',textContent:'⋯',ariaLabel:'Mais ações da mensagem',ariaHasPopup:'menu'}));d.onclick=e=>{if(e.target.tagName!=='BUTTON')d.classList.toggle('sel')};return d}
+ d.append(ava(n),el('div',{style:'min-width:0'},...(reply?[el('div',{className:'muted',textContent:'↳ '+(names[reply.user_id]||'?')+': '+reply.content.slice(0,90)})]:[]),el('div',{},userProfileButton(m.user_id,(m.pinned?'📌 ':'')+n,n),el('small',{textContent:chatTime(m.created_at)+((m.edited||m.edited_at)?' (editada)':'')})),messageBodyNode(m)),tools,el('button',{className:'message-menu-trigger',textContent:'⋯',ariaLabel:'Mais ações da mensagem',ariaHasPopup:'menu'}));d.onclick=e=>{if(e.target.tagName!=='BUTTON')d.classList.toggle('sel')};return d}
 async function textView(c){
   const pageSize=60;
   const historyButton=el('button',{textContent:'Carregar mensagens anteriores'});
@@ -2503,7 +2507,7 @@ async function showFriends(tab='all'){
    if(f.status==='pending'&&f.recipient_id===me.id)actions.append(el('button',{className:'pri',textContent:'Aceitar',onclick:()=>change('accept')}));
    if(f.status==='accepted')actions.append(el('button',{textContent:'Mensagem',onclick:()=>openDM(f.peer)}),el('button',{textContent:'📞 Call',onclick:()=>openPrivateCall(f.peer)}));
    actions.append(el('button',{textContent:f.status==='accepted'?'Remover':f.sender_id===me.id?'Cancelar pedido':'Recusar',onclick:()=>{if(f.status!=='accepted'||confirm('Remover esta amizade?'))change('remove')}}));
-   list.append(el('div',{className:'friend-item'},ava(f.peer?.username,40),el('div',{style:'flex:1;min-width:0'},el('b',{textContent:f.peer?tagged(f.peer):'Conta indisponível'}),el('p',{className:'muted',textContent:f.status==='pending'?(f.sender_id===me.id?'Pedido enviado':'Quer ser seu amigo'):presenceLabel(effectivePresenceStatus(f.peer?.id,f.peer?.status))}),...(f.status==='accepted'?[el('div',{className:'common-servers'},...(f.commonServers?.length?f.commonServers.map(s=>el('span',{className:'common-server',textContent:'◉ '+s.name})):[el('span',{className:'muted',textContent:'Nenhum servidor em comum'})]))]:[])),actions));
+   list.append(el('div',{className:'friend-item'},ava(f.peer?.username,40),el('div',{style:'flex:1;min-width:0'},f.peer?userProfileButton(f.peer.id,tagged(f.peer),f.peer.username):el('b',{textContent:'Conta indisponível'}),el('p',{className:'muted',textContent:f.status==='pending'?(f.sender_id===me.id?'Pedido enviado':'Quer ser seu amigo'):presenceLabel(effectivePresenceStatus(f.peer?.id,f.peer?.status))}),...(f.status==='accepted'?[el('div',{className:'common-servers'},...(f.commonServers?.length?f.commonServers.map(s=>el('span',{className:'common-server',textContent:'◉ '+s.name})):[el('span',{className:'muted',textContent:'Nenhum servidor em comum'})]))]:[])),actions));
    }if(!items.length)list.append(EmptyState('♟',search.value?'Nenhum resultado':'Nenhum amigo por aqui',search.value?'Tente outro nome.':'Adicione alguém pelo identificador do Roda.',{label:search.value?'Limpar busca':'Adicionar amigo',run:()=>{if(search.value){search.value='';render()}else showFriends('add')}}));
  };
  if(tab==='add'){
@@ -2583,28 +2587,54 @@ async function requestFriendFromDm(peer){
  toast('Pedido de amizade enviado para '+tagged(peer)+'.');
  try{friendsCache=await fetchFriends();homeSidebar()}catch{}
 }
-function showPeerProfile(peer){
+function userProfileButton(id,label,username=label){
+ const button=el('button',{type:'button',className:'profile-trigger truncate',textContent:label,ariaLabel:'Abrir perfil de '+username,onclick:openProfileFromTrigger});
+ button.dataset.profileId=id;button.dataset.profileUsername=username;
+ return button;
+}
+function openProfileFromTrigger(event){
+ const {profileId:id,profileUsername:username}=event.currentTarget.dataset;
+ const known=id===me?.id?prof:profileCache.get(id)||mem.find(member=>member.user_id===id)?.profiles;
+ showPeerProfile({...known,id,username:known?.username||username});
+}
+function showPeerProfile(peer,{allowConversation=false}={}){
  if(!peer||document.querySelector('#peer-profile'))return;
  const account=me.id,relation=friendsCache.find(f=>f.peer?.id===peer.id),common=relation?.commonServers||[];
  const dialog=el('dialog',{id:'peer-profile',className:'settings-dialog peer-profile-dialog',ariaLabel:'Perfil de '+peer.username});
  const banner=el('div',{className:'peer-profile-banner'});
  const avatar=el('div',{className:'peer-profile-avatar'},avatarFor(peer.username||'?',72));
  const display=el('h2',{textContent:peer.display_name||peer.username});
- const handle=el('p',{className:'muted peer-profile-handle',textContent:tagged(peer)});
- const presence=el('span',{className:'peer-profile-presence',textContent:presenceLabel(effectivePresenceStatus(peer.id,peer.status))});
+ const handle=el('p',{className:'muted peer-profile-handle',textContent:peer.tag_number==null?peer.username:tagged(peer)});
+ const profilePresence=()=>{
+  const status=effectivePresenceStatus(peer.id,peer.status);
+  return peer.id!==account&&status==='invisible'?'Offline':presenceLabel(status);
+ };
+ const presence=el('span',{className:'peer-profile-presence',textContent:profilePresence()});
  const about=el('div',{className:'peer-profile-about'});
+ const feedback=el('p',{className:'muted',role:'status',hidden:true});
+ const copy=el('button',{type:'button',textContent:'Copiar identificador',hidden:peer.tag_number==null,onclick:async()=>{
+  try{await navigator.clipboard.writeText(tagged(peer));feedback.textContent='Identificador copiado.'}
+  catch{feedback.textContent='Não foi possível copiar. Selecione o identificador acima.'}
+  feedback.hidden=false;
+ }});
  function apply(profile){
   const imageUrl=value=>{
    try{const url=new URL(value);return url.protocol==='https:'?url.href:null}catch{return null}
   };
   const cover=imageUrl(profile.banner_url),photo=imageUrl(profile.avatar_url);
+  const fallback=()=>avatar.replaceChildren(avatarFor(profile.username||'?',72));
   if(cover)banner.replaceChildren(el('img',{src:cover,alt:'',referrerPolicy:'no-referrer'}));
   if(photo){
    const image=el('img',{src:photo,alt:'',referrerPolicy:'no-referrer'});
-   image.addEventListener('error',()=>avatar.replaceChildren(avatarFor(peer.username||'?',72)),{once:true});
+   image.addEventListener('error',fallback,{once:true});
    avatar.replaceChildren(image);
-  }
-  display.textContent=profile.display_name||peer.username;
+  }else fallback();
+  peer=profile;
+  display.textContent=profile.display_name||profile.username;
+  dialog.setAttribute('aria-label','Perfil de '+display.textContent);
+  handle.textContent=profile.tag_number==null?profile.username:tagged(profile);
+  presence.textContent=profilePresence();
+  copy.hidden=peer.tag_number==null;
   if(profile.bio?.trim())about.append(el('div',{},el('h3',{textContent:'Sobre'}),el('p',{textContent:profile.bio})));
   if(profile.custom_status?.trim()&&(!profile.custom_status_expires_at||new Date(profile.custom_status_expires_at)>new Date())){
    about.prepend(el('p',{className:'peer-profile-status',textContent:profile.custom_status}));
@@ -2612,14 +2642,18 @@ function showPeerProfile(peer){
   if(common.length)about.append(el('div',{},el('h3',{textContent:'Servidores em comum'}),
    el('div',{className:'common-servers'},...common.map(server=>el('span',{className:'common-server',textContent:server.name})))));
  }
+ const actions=el('div',{className:'home-actions'},copy);
+ if(account===peer.id)actions.append(el('button',{className:'pri',textContent:'Editar perfil',onclick:()=>{dialog.close();dialog.remove();openSettings('profile')}}));
+ else if(allowConversation||relation?.status==='accepted')actions.append(
+  el('button',{textContent:'Mensagem',onclick:()=>{dialog.close();openDM(peer)}}),
+  el('button',{className:'pri',textContent:'Iniciar chamada',onclick:()=>{dialog.close();openPrivateCall(peer)}}));
  dialog.append(banner,el('button',{className:'peer-profile-close',textContent:'×',ariaLabel:'Fechar perfil',onclick:()=>dialog.close()}),
   el('div',{className:'peer-profile-body'},el('div',{className:'peer-profile-identity'},avatar,el('div',{},display,handle,presence)),
-   about,el('div',{className:'home-actions'},el('button',{textContent:'Mensagem',onclick:()=>{dialog.close();openDM(peer)}}),
-    el('button',{className:'pri',textContent:'Iniciar chamada',onclick:()=>{dialog.close();openPrivateCall(peer)}}))));
+   about,actions,feedback));
  dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
  (async()=>{
   try{
-   const {data,error}=await sb.from('profiles').select('display_name,avatar_url,banner_url,bio,custom_status,custom_status_expires_at').eq('id',peer.id).maybeSingle();
+   const {data,error}=await sb.from('profiles').select('username,tag_number,display_name,avatar_url,banner_url,bio,custom_status,custom_status_expires_at').eq('id',peer.id).maybeSingle();
    if(dialog.open&&me?.id===account)apply(!error&&data?{...peer,...data}:peer);
   }catch{if(dialog.open&&me?.id===account)apply(peer)}
  })();
@@ -2825,7 +2859,7 @@ async function openDM(peer){
  };
  const send=async()=>{const text=inp.value.trim(),file=picker.state.file;if((!text&&!file)||sending)return;sending=true;button.disabled=true;let upload=null;try{if(file){status.hidden=false;status.textContent='Enviando '+file.name+'…';upload=await uploadMessageFile(file)}const content=text||('📎 '+file.name),{error}=await sb.from('direct_messages').insert({sender_id:me.id,recipient_id:peer.id,content,...upload});if(error)throw error;if(epoch!==socialEpoch)return;inp.value='';picker.clear();clearDraft('dm:'+peer.id);status.hidden=true;await refresh()?.catch(()=>{});box.scrollTop=box.scrollHeight}catch(e){await removeUploadedFile(upload?.attachment_path);status.hidden=false;status.textContent='Mensagem ou arquivo não enviado. A amizade precisa estar aceita; o conteúdo foi mantido.'}finally{sending=false;button.disabled=false}};
  const button=el('button',{className:'pri',textContent:'Enviar',onclick:send}),pinned=pinnedDmIds().includes(peer.id),pinButton=el('button',{className:'dm-icon-action'+(pinned?' on':''),textContent:pinned?'★':'☆',title:pinned?'Desafixar conversa':'Fixar conversa',ariaLabel:pinned?'Desafixar conversa':'Fixar conversa',onclick:()=>{const on=togglePinnedDm(peer);pinButton.textContent=on?'★':'☆';pinButton.classList.toggle('on',on);pinButton.title=on?'Desafixar conversa':'Fixar conversa';pinButton.setAttribute('aria-label',pinButton.title)}});bindComposer(inp,send);
- const actions=el('div',{className:'dm-actions'},el('button',{className:'dm-icon-action',title:'Iniciar chamada de voz',ariaLabel:'Iniciar chamada de voz',onclick:()=>openPrivateCall(peer)},Icon('phone',19)),el('button',{className:'dm-icon-action',title:'Iniciar chamada com câmera',ariaLabel:'Iniciar chamada com câmera',onclick:()=>openPrivateCall(peer,{startVideo:true})},Icon('video',19)),pinButton,el('button',{className:'dm-icon-action',title:'Adicionar amigo',ariaLabel:'Adicionar amigo',onclick:()=>requestFriendFromDm(peer)},Icon('users',19)),el('button',{className:'dm-icon-action',title:'Abrir perfil',ariaLabel:'Abrir perfil',onclick:()=>showPeerProfile(peer)},Icon('profile',19)),search);
+ const actions=el('div',{className:'dm-actions'},el('button',{className:'dm-icon-action',title:'Iniciar chamada de voz',ariaLabel:'Iniciar chamada de voz',onclick:()=>openPrivateCall(peer)},Icon('phone',19)),el('button',{className:'dm-icon-action',title:'Iniciar chamada com câmera',ariaLabel:'Iniciar chamada com câmera',onclick:()=>openPrivateCall(peer,{startVideo:true})},Icon('video',19)),pinButton,el('button',{className:'dm-icon-action',title:'Adicionar amigo',ariaLabel:'Adicionar amigo',onclick:()=>requestFriendFromDm(peer)},Icon('users',19)),el('button',{className:'dm-icon-action',title:'Abrir perfil',ariaLabel:'Abrir perfil',onclick:()=>showPeerProfile(peer,{allowConversation:true})},Icon('profile',19)),search);
  $('#view').replaceChildren(el('div',{className:'dm-head'},el('div',{className:'dm-peer'},avatarFor(peer.username||'?',32),el('strong',{className:'truncate',textContent:tagged(peer),title:tagged(peer)})),actions),status,history,contextBar,box,el('div',{id:'comp'},picker.chip,picker.input,picker.button,el('button',{textContent:'😊',title:'Emojis',ariaLabel:'Abrir emojis',onclick:()=>openRodaEmojiPicker(inp)}),inp,button));
  const stopUpdates=watchDirectMessages(account,peer.id,isCurrent,refresh);
  stopDirectMessageUpdates=()=>{stopUpdates();stopWindow()};

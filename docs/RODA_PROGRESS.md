@@ -20,6 +20,12 @@ Impacto: restaura assinaturas ao ativar janela. Sem alteração de captura, qual
 - Impacto: vídeo ativo em segundo plano pode consumir mais recursos do que o cancelamento forçado. Prioridade: estabilidade. Reversão pelo commit desta etapa, sem banco ou infraestrutura.
 - Teste ferramentas/test-background-media.cjs executa o handler real com objetos de teste: não cancela vídeo, não reassina sala antiga, restaura imagens e permite ciclos repetidos. Não é teste real de chamada.
 
+## Perfis no contexto de canais, membros e amizades
+
+- Nomes abrem a prévia de perfil pelo teclado ou toque em mensagens de canais, painel de membros e lista de amigos. Perfil próprio abre a edição. Identificador pode ser copiado. Prévia combina dados locais e campos públicos permitidos, mantém as regras existentes de conversa e chamada e retorna o foco ao fechar. Nenhuma migração necessária.
+- Edge com dados fictícios verificou abertura pelo teclado, carregamento do perfil, cópia simulada, ausência de ações de chamada para visitante sem amizade e acesso à edição do perfil próprio. Captura em `bin/roda-perfil-canal-after.png`.
+- Após incluir perfis, três execuções com o mesmo cenário local tiveram medianas de 209,2 ms de inicialização, 59,0 ms de CPU acumulada, 3,177 MiB de heap após coleta e 573,0 MiB de memória residente somada. P95 de quadros de 16,8 ms. No ensaio de construção de 240 nós de mensagens, mediana da base `e148f84` de 4,6 ms e final de 6,1 ms. A série de inicialização variou de 192,6 a 588,2 ms e incluiu rede.
+
 ## Áudio, transmissões e Windows após e148f84
 
 - Sensibilidade manual opt-in em Voz e vídeo, com limiar de −70 a −20 dBFS, medidor acessível no teste de microfone e indicação de sinal abaixo do limiar. O AudioWorklet processa apenas a faixa de microfone existente. Mantém margem de 180 ms entre trechos de fala e libera a sensibilidade durante push-to-talk. Se o dispositivo ou contexto falhar, a faixa original continua disponível. O modo padrão preserva a captura anterior.
@@ -150,7 +156,7 @@ Impacto: restaura assinaturas ao ativar janela. Sem alteração de captura, qual
 | Reações, menções e digitação | Ausente | Seletor compartilhado de emojis Unicode com busca, recentes e teclado para composição. Reações persistentes, menções estruturadas e digitação não identificadas. |
 | Não lidas | Parcial | Marcadores de canais existentes. Cobertura e sincronização de DMs pendentes. |
 | Uploads e prévias | Parcial | Anexos com prévia autenticada e bloqueio de novas assinaturas testado em Postgres isolado. Validação Storage/CDN e prévia de links pendentes. |
-| Amizades, perfis e status | Existente | Solicitações, DMs individuais, avatar, bio e presença. Grupos privados ausentes. |
+| Amizades, perfis e status | Implementado em parte, testado localmente | Solicitações, DMs individuais, avatar, bio e presença. Prévia acessível em canais, membros e amigos com cópia de identificador. Grupos privados pendentes. |
 | Servidores, categorias e organização | Parcial | Categorias personalizáveis e recolhíveis, ordenação e associação testadas localmente. Migração preparada. Ordem manual dentro da categoria pendente. |
 | Canais privados de texto e voz | Implementado e testado localmente | Acesso por membro, busca e anexos no banco. Emissão testada com dependências simuladas. Revisão ativa implementada para mudanças pela interface, aguardando LiveKit real. Herança por categoria, regras próprias e exceções testadas localmente. Revogação automática fora da interface, Realtime real e limites de links antigos pendentes. |
 | Cargos, convites e moderação | Parcial | Nome, cor, ordem, troca atômica, histórico de cargos e convites temporários testados localmente. Moderação delegada por ordem de cargo, preservando dono e administradores. Outras ações de moderação avançada pendentes. |

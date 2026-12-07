@@ -6,9 +6,13 @@ const { execFileSync } = require('node:child_process');
 const { chromium } = require('C:/Users/Honorio/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const root = path.resolve(__dirname, '..');
 const baseline=process.argv.includes('--baseline');
-const baselineAssets=baseline?new Map(['index.html','assets/styles/theme-roda-yellow.css','assets/styles/theme.css','assets/message-menu.js','assets/history-window.js'].map(file=>[
-  file,execFileSync('git',['show',(process.env.RODA_BASE_REF||'c562e3d')+':'+file],{cwd:root})
-])):null;
+const baselineAssets=baseline?readBaselineAssets():null;
+function readBaselineAssets(){
+  const ref=process.env.RODA_BASE_REF||'c562e3d';
+  const files=['index.html','assets/styles/theme-roda-yellow.css','assets/styles/theme.css','assets/message-menu.js','assets/history-window.js'];
+  const found=execFileSync('git',['ls-tree','-r','--name-only',ref,'--',...files],{cwd:root,encoding:'utf8'}).trim().split(/\r?\n/);
+  return new Map(found.filter(Boolean).map(file=>[file,execFileSync('git',['show',ref+':'+file],{cwd:root})]));
+}
 const capture=process.argv.includes('--capture');
 const screenshotPath=name=>path.join(root,'bin',name+(baseline?'-before':'-after')+'.png');
 // Local fixture only: no authenticated session and no production API traffic.
@@ -147,6 +151,40 @@ const server = http.createServer(async (req, res) => {
     assert.equal(await page.getByRole('menuitem',{name:'Excluir',exact:true}).count(),0);
     await page.getByRole('menuitem',{name:'Responder',exact:true}).click();
     assert.equal(await page.evaluate(()=>window.fixtureReply),true);
+    if(!baseline&&!process.argv.includes('--performance')){
+      const profileRoute='**/rest/v1/profiles?*';
+      const provideProfile=async route=>{
+        const id=new URL(route.request().url()).searchParams.get('id');
+        if(id==='eq.another-user')await route.fulfill({json:{username:'Colega do canal',tag_number:42,bio:'Perfil em um canal'}});
+        else if(id==='eq.fixture-user')await route.fulfill({json:{username:'Pessoa de teste',tag_number:1}});
+        else await route.fallback();
+      };
+      await page.route(profileRoute,provideProfile);
+      const author=page.locator('#mmenu-test .profile-trigger');
+      await author.focus();await page.keyboard.press('Enter');
+      const profile=page.getByRole('dialog',{name:/Perfil de/});
+      await profile.getByText('Perfil em um canal',{exact:true}).waitFor();
+      assert.equal(await profile.getByRole('heading',{name:'Colega do canal',exact:true}).isVisible(),true);
+      assert.equal(await profile.getByText('Offline',{exact:true}).count(),1);
+      assert.equal(await profile.getByText('Colega do canal#0042',{exact:true}).count(),1);
+      assert.equal(await profile.getByRole('button',{name:'Iniciar chamada'}).count(),0);
+      assert.equal(await profile.getByRole('button',{name:'Mensagem',exact:true}).count(),0);
+      await page.evaluate(()=>{
+        window.fixtureClipboardWrite=navigator.clipboard.writeText;
+        navigator.clipboard.writeText=async value=>{window.fixtureCopiedProfile=value};
+      });
+      await profile.getByRole('button',{name:'Copiar identificador'}).click();
+      assert.equal(await page.evaluate(()=>window.fixtureCopiedProfile),'Colega do canal#0042');
+      if(capture)await page.screenshot({path:screenshotPath('roda-perfil-canal')});
+      await page.keyboard.press('Escape');
+      assert.equal(await author.evaluate(element=>document.activeElement===element),true);
+      await page.locator('#mem').getByRole('button',{name:'Abrir perfil de Pessoa de teste'}).click();
+      await profile.getByRole('button',{name:'Editar perfil',exact:true}).click();
+      assert.equal(await page.getByRole('heading',{name:'Perfis',exact:true}).isVisible(),true);
+      await page.getByRole('button',{name:'Fechar configurações',exact:true}).click();
+      await page.evaluate(()=>{navigator.clipboard.writeText=window.fixtureClipboardWrite;delete window.fixtureClipboardWrite});
+      await page.unroute(profileRoute,provideProfile);
+    }
     await page.evaluate(()=>document.querySelector('#mmenu-test').remove());
     if(!baseline&&!process.argv.includes('--performance')){
       let downloads=0;
