@@ -38,10 +38,12 @@ Deno.serve(async (request: Request) => {
     catch { return json({ error: "Envie um pedido válido." }, 400); }
 
     let roomName = "";
+    let channelRoom = false;
     if (typeof body.channel_id === "string" && uuid.test(body.channel_id)) {
       const { data: channel, error } = await supabase.from("channels").select("id,kind").eq("id", body.channel_id).single();
       if (error || !channel || channel.kind !== "voice") return json({ error: "Você não tem acesso a este canal de voz." }, 403);
       roomName = channel.id;
+      channelRoom = true;
     } else if (typeof body.peer_id === "string" && uuid.test(body.peer_id) && body.peer_id !== user.id) {
       const peerId = body.peer_id;
       const { data: friendship, error } = await supabase.from("friendships").select("id")
@@ -86,9 +88,9 @@ Deno.serve(async (request: Request) => {
     const token = new AccessToken(key, secret, {
       identity: user.id,
       name: profile?.username || "Participante",
-      ttl: "2h",
+      ttl: channelRoom ? "10m" : "2h",
     });
-    token.addGrant({ roomJoin: true, room: roomName, canPublish: true, canSubscribe: true });
+    token.addGrant({ roomJoin: true, room: roomName, canPublish: true, canSubscribe: true, canPublishData: true });
     return json({ token: await token.toJwt(), url });
   } catch {
     return json({ error: "Não foi possível preparar a chamada. Tente novamente em instantes." }, 500);

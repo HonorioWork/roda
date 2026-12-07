@@ -149,6 +149,7 @@ main{background:#1a1a1e;min-height:0}header{min-height:55px;padding:10px 20px;bo
 <aside id="mem"></aside><div id="veil"></div></div>
 <nav id="mobile-nav" aria-label="Navegação principal"><button data-tab="home" aria-label="Início"><svg class="ui-icon" aria-hidden="true"><use href="icons/ui-symbols.svg#home"></use></svg><span>Início</span></button><button data-tab="servers" aria-label="Servidores"><svg class="ui-icon" aria-hidden="true"><use href="icons/ui-symbols.svg#hash"></use></svg><span>Servidores</span></button><button data-tab="messages" aria-label="Mensagens"><svg class="ui-icon" aria-hidden="true"><use href="icons/ui-symbols.svg#messages"></use></svg><span>Mensagens</span></button><button data-tab="notifications" aria-label="Notificações"><svg class="ui-icon" aria-hidden="true"><use href="icons/ui-symbols.svg#bell"></use></svg><i id="mobile-notif-dot" hidden></i><span>Avisos</span></button><button data-tab="profile" aria-label="Perfil"><svg class="ui-icon" aria-hidden="true"><use href="icons/ui-symbols.svg#profile"></use></svg><span>Perfil</span></button></nav>
 <script src="assets/conversation-scroll.js"></script>
+<script src="assets/call-soundboard.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/livekit-client@2.23.0/dist/livekit-client.umd.min.js"></script>
 <script>
@@ -462,11 +463,69 @@ async function editChannelCategory(category){
  }catch{toast('Não foi possível salvar a alteração na categoria.')}
  finally{categoryChangePending=false}
 }
+async function editChannelAccess(channel){
+ const serverId=srv?.id,account=me?.id;
+ if(!isAdm()||!Object.hasOwn(channel,'is_private')||document.querySelector('#channel-access-dialog'))return;
+ const current=()=>me?.id===account&&srv?.id===serverId&&viewMode==='server'&&chs.includes(channel);
+ const dialog=el('dialog',{id:'channel-access-dialog',className:'quick-navigation',ariaLabel:'Acesso a '+channel.name});
+ const status=el('p',{className:'muted',role:'status',textContent:'Carregando permissões…'});
+ const list=el('div',{className:'chat-search-results'});
+ const change=el('button',{type:'button',disabled:true});
+ dialog.append(el('div',{className:'quick-heading'},el('strong',{textContent:'Acesso a '+channel.name}),
+  el('button',{type:'button',textContent:'×',ariaLabel:'Fechar acesso ao canal',onclick:()=>dialog.close()})),change,status,list);
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+ document.body.append(dialog);dialog.showModal();
+ const allowed=new Set();
+ let busy=false;
+ const usable=()=>dialog.open&&current()&&!busy;
+ function render(){
+  change.textContent=channel.is_private?'Tornar visível a todos os membros':'Tornar canal privado';
+  status.textContent=channel.is_private?'Acesso para administradores e membros autorizados.':'Todos os membros do servidor têm acesso.';
+  list.replaceChildren();
+  if(!channel.is_private)return;
+  for(const member of mem.filter(entry=>entry.role!=='admin')){
+   const check=el('input',{type:'checkbox',checked:allowed.has(member.user_id)});
+   check.onchange=async()=>{
+    const grant=check.checked;
+    if(!usable()){check.checked=!grant;return}
+    busy=true;check.disabled=true;
+    const table=sb.from('channel_access_members');
+    try{
+     const {error}=grant?await table.insert({server_id:serverId,channel_id:channel.id,user_id:member.user_id}):
+      await table.delete().eq('server_id',serverId).eq('channel_id',channel.id).eq('user_id',member.user_id);
+     if(error)throw error;
+     if(grant)allowed.add(member.user_id);else allowed.delete(member.user_id);
+    }catch{check.checked=!grant;status.textContent='Não foi possível alterar a permissão.'}
+    finally{busy=false;check.disabled=false}
+   };
+   list.append(el('label',{className:'settings-check'},check,document.createTextNode(member.profiles?.username||'Membro')));
+  }
+ }
+ change.onclick=async()=>{
+  if(!usable())return;
+  const makePrivate=!channel.is_private;
+  if(!makePrivate&&!window.confirm('Todos os membros poderão ler o histórico deste canal. Continuar?'))return;
+  busy=true;change.disabled=true;
+  try{
+   const {data,error}=await sb.from('channels').update({is_private:makePrivate}).eq('server_id',serverId).eq('id',channel.id).select('is_private').single();
+   if(error)throw error;
+   channel.is_private=data.is_private;
+   if(current())drawChs();
+   if(dialog.open)render();
+  }catch{status.textContent='Não foi possível alterar a visibilidade.'}
+  finally{busy=false;change.disabled=false}
+ };
+ const {data,error}=await sb.from('channel_access_members').select('user_id').eq('channel_id',channel.id);
+ if(!usable())return;
+ if(error){status.textContent='Não foi possível carregar as permissões.';return}
+ for(const row of data)allowed.add(row.user_id);
+ change.disabled=false;render();
+}
 function drawChs(){if(viewMode!=='server'){homeSidebar();return}const b=$('#chn');
  b.classList.remove('channels-collapsed');
  const favoriteIds=userSettings.navigation.favorites||[],favorites=favoriteIds.map(id=>chs.find(c=>c.id===id)).filter(Boolean);
  const st=createPresenceControl();
- const channelRow=c=>el('div',{className:'channel-wrap'+((c.id===ch?.id||c.id===voiceChannel?.id)?' keep-visible':'')},el('div',{className:'channel-row'},el('button',{className:'row'+(c.id===ch?.id?' on':''),textContent:(c.kind==='text'?'#  ':'🔊  ')+c.name,title:c.name,draggable:categoriesReady&&isAdm(),ondragstart:event=>{if(!categoriesReady||!isAdm())return;event.dataTransfer.setData('application/x-roda-channel',c.id);event.dataTransfer.effectAllowed='move'},onclick:()=>{pickCh(c);shut()}}),el('button',{className:'channel-pin'+(favoriteIds.includes(c.id)?' on':''),title:(favoriteIds.includes(c.id)?'Desafixar ':'Fixar ')+c.name,ariaLabel:(favoriteIds.includes(c.id)?'Desafixar ':'Fixar ')+c.name,textContent:favoriteIds.includes(c.id)?'★':'☆',onclick:()=>toggleFavorite(c)}),...(isAdm()?[el('button',{className:'channel-edit',textContent:'✎',title:'Renomear '+c.name,ariaLabel:'Renomear '+c.name,onclick:()=>renameChannel(c)}),...(categoriesReady?[el('button',{className:'channel-edit',textContent:'↪',title:'Mover '+c.name,ariaLabel:'Mover '+c.name,onclick:async()=>{const result=await ask('Mover '+c.name,[{label:'Categoria',opts:categoryOptions(),value:c.category_id||''}],'Mover');if(result)moveChannelToCategory(c,result[0])}})]:[]),el('button',{className:'channel-edit dg',textContent:'✕',title:'Excluir '+c.name,ariaLabel:'Excluir '+c.name,onclick:()=>deleteChannel(c)})]:[])),...(c.kind==='voice'?[(()=>{const n=el('div',{className:'channel-people'});n.dataset.channel=c.id;return n})()]:[]));
+ const channelRow=c=>el('div',{className:'channel-wrap'+((c.id===ch?.id||c.id===voiceChannel?.id)?' keep-visible':'')},el('div',{className:'channel-row'},el('button',{className:'row'+(c.id===ch?.id?' on':''),textContent:(c.is_private?'🔒 ':'')+(c.kind==='text'?'#  ':'🔊  ')+c.name,title:c.name,draggable:categoriesReady&&isAdm(),ondragstart:event=>{if(!categoriesReady||!isAdm())return;event.dataTransfer.setData('application/x-roda-channel',c.id);event.dataTransfer.effectAllowed='move'},onclick:()=>{pickCh(c);shut()}}),el('button',{className:'channel-pin'+(favoriteIds.includes(c.id)?' on':''),title:(favoriteIds.includes(c.id)?'Desafixar ':'Fixar ')+c.name,ariaLabel:(favoriteIds.includes(c.id)?'Desafixar ':'Fixar ')+c.name,textContent:favoriteIds.includes(c.id)?'★':'☆',onclick:()=>toggleFavorite(c)}),...(isAdm()?[el('button',{className:'channel-edit',textContent:'✎',title:'Renomear '+c.name,ariaLabel:'Renomear '+c.name,onclick:()=>renameChannel(c)}),...(Object.hasOwn(c,'is_private')?[el('button',{className:'channel-edit',textContent:'⚿',title:'Acesso a '+c.name,ariaLabel:'Acesso a '+c.name,onclick:()=>editChannelAccess(c)})]:[]),...(categoriesReady?[el('button',{className:'channel-edit',textContent:'↪',title:'Mover '+c.name,ariaLabel:'Mover '+c.name,onclick:async()=>{const result=await ask('Mover '+c.name,[{label:'Categoria',opts:categoryOptions(),value:c.category_id||''}],'Mover');if(result)moveChannelToCategory(c,result[0])}})]:[]),el('button',{className:'channel-edit dg',textContent:'✕',title:'Excluir '+c.name,ariaLabel:'Excluir '+c.name,onclick:()=>deleteChannel(c)})]:[])),...(c.kind==='voice'?[(()=>{const n=el('div',{className:'channel-people'});n.dataset.channel=c.id;return n})()]:[]));
  const groups=[null,...serverCategories].map((category,index)=>{
   const key=category?.id||srv.id+':main',name=category?.name||(categoriesReady?'Sem categoria':'Canais do servidor');
   const collapsed=userSettings.navigation.collapsedCategories.includes(key);
@@ -864,6 +923,7 @@ addEventListener('pageshow',()=>{mobileCallBackgrounded=false;recoverMobileCallS
 addEventListener('focus',()=>{if(!document.hidden)recoverMobileCallSession()});
 addEventListener('online',()=>recoverMobileCallSession());
 async function leaveVoice(){
+ callSoundboard.close(room);
  releasePushToTalk(true);
  closeScreenAudioHelp();
  const floatingVideo=document.pictureInPictureElement;if(floatingVideo&&voiceStage?.contains(floatingVideo))try{document.exitPictureInPicture().catch(()=>{})}catch{}
@@ -979,6 +1039,7 @@ async function join(c){
   [R.ParticipantConnected,R.ParticipantDisconnected,R.TrackSubscribed,R.TrackUnsubscribed,R.LocalTrackPublished,R.LocalTrackUnpublished,R.TrackMuted,R.TrackUnmuted].forEach(e=>current.on(e,()=>{if(room===current)scheduleDraw()}));
   current.on(R.ActiveSpeakersChanged,updateSpeaking).on(R.ParticipantConnected,()=>{if(room===current){callTone(true);renderCallPeople()}}).on(R.ParticipantDisconnected,()=>{if(room===current){callTone(false);renderCallPeople()}});
   if(R.ConnectionQualityChanged)current.on(R.ConnectionQualityChanged,(_,participant)=>{if(room===current&&participant===current.localParticipant)updateCallQuality()});
+  current.on(R.DataReceived,(bytes,participant,_,topic)=>callSoundboard.receive(current,bytes,participant,topic));
   current.on(R.Reconnecting,()=>{if(room===current){releasePushToTalk(true);note('Reconectando…')}}).on(R.Reconnected,()=>{if(room===current){mobileCallNeedsReconnect=false;note('Voz conectada')}}).on(R.AudioPlaybackStatusChanged,()=>{if(room===current)draw()}).on(R.Disconnected,()=>{
    if(room!==current)return;if(mobileCallDevice()&&(document.hidden||mobileCallBackgrounded||mobileRecoveryBusy)){mobileCallNeedsReconnect=true;return}leaveVoice();if(ch?.id===c.id){voiceView(c);note('Você saiu da sala de voz.')}
   });
@@ -1150,6 +1211,9 @@ function draw(){
  T.classList.toggle('has-screen-share',!!T.querySelector('.screen-share-tile'));
  T.classList.toggle('dense-call-grid',wanted.size>=5);
  const controls=voiceStage.querySelector('#ctl');
+ if(controls&&!controls.querySelector('#call-soundboard')){
+  controls.append(el('button',{id:'call-soundboard',className:'cb',title:'Efeitos da chamada',ariaLabel:'Efeitos da chamada',textContent:'♫',onclick:()=>callSoundboard.open(room)}));
+ }
  if(controls&&!mobileCallDevice()&&!controls.querySelector('#call-push-to-talk')){
   controls.append(el('button',{id:'call-push-to-talk',className:'cb',textContent:'Aperte para falar',onclick:togglePushToTalk}));
  }

@@ -4,6 +4,7 @@ SHELL.push('./assets/workspace-layout.js');
 SHELL.push('./assets/quick-navigation.js');
 SHELL.push('./assets/conversation-scroll.js');
 SHELL.push('./assets/message-menu.js');
+SHELL.push('./assets/call-soundboard.js');
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',event=>{

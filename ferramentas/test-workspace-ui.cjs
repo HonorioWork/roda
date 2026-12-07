@@ -459,10 +459,73 @@ const server = http.createServer(async (req, res) => {
       await team.getByRole('button',{name:'Subir Equipe'}).click();
       await page.waitForFunction(()=>serverCategories[0]?.name==='Equipe');
       assert.equal(await page.locator('.channel-category').nth(1).getAttribute('aria-label'),'Equipe');
+      await page.route('**/rest/v1/channels?*',async route=>{
+        assert.deepEqual(route.request().postDataJSON(),{is_private:true});
+        await route.fulfill({json:{is_private:true}});
+      });
+      const grantUser='11111111-1111-4111-8111-111111111111';
+      await page.route('**/rest/v1/channel_access_members?*',route=>route.fulfill({json:[]}));
+      let grants=0;
+      await page.route('**/rest/v1/channel_access_members',async route=>{
+        assert.deepEqual(route.request().postDataJSON(),{server_id:'fixture-server',channel_id:'geral-movel',user_id:grantUser});
+        grants++;await route.fulfill({status:201});
+      });
+      await page.evaluate(id=>{
+        chs.find(channel=>channel.id==='geral-movel').is_private=false;
+        mem.push({user_id:id,role:'member',profiles:{username:'Membro convidado'}});
+        drawChs();
+      },grantUser);
+      await page.getByRole('button',{name:'Acesso a móvel',exact:true}).click();
+      await page.getByRole('button',{name:'Tornar canal privado'}).click();
+      await page.getByRole('checkbox',{name:'Membro convidado'}).check();
+      await page.waitForFunction(()=>!document.querySelector('#channel-access-dialog input')?.disabled);
+      assert.equal(grants,1);
+      if(capture)await page.screenshot({path:screenshotPath('roda-channel-access'),animations:'disabled'});
+      await page.getByRole('button',{name:'Fechar acesso ao canal'}).click();
       if(capture){
         await page.evaluate(()=>{ch=chs.find(item=>item.id==='general');drawChs();drawMem();$('#title').textContent=ch.name;return textView(ch)});
         await page.screenshot({path:screenshotPath('roda-channel-categories'),animations:'disabled'});
       }
+      await page.evaluate(()=>{
+        voiceView(voiceChannel);
+        room.state='connected';
+        window.effects={tone:0,packets:[]};
+        window.AudioContext=class{
+          constructor(){this.state='suspended';this.currentTime=0;this.destination={}}
+          async resume(){this.state='running'}
+          async suspend(){this.state='suspended'}
+          async close(){this.state='closed'}
+          createOscillator(){return {frequency:{},connect:()=>this,start:()=>window.effects.tone++,stop(){},disconnect(){}}}
+          createGain(){return {gain:{setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){},disconnect(){}}}
+        };
+        room.localParticipant.publishData=async(bytes,options)=>window.effects.packets.push([new TextDecoder().decode(bytes),options.topic]);
+      });
+      await page.getByRole('button',{name:'Efeitos da chamada',exact:true}).click();
+      await page.getByRole('button',{name:'Ouvir prévia de Brilho'}).click();
+      assert.equal(await page.evaluate(()=>window.effects.packets.length),0);
+      await page.getByRole('button',{name:'Enviar efeito Brilho'}).click();
+      await page.getByRole('button',{name:'Enviar efeito Brilho'}).click();
+      assert.deepEqual(await page.evaluate(()=>window.effects.packets),[['brilho','roda-sound-v1']]);
+      await page.getByRole('button',{name:'Ativar escuta de efeitos'}).click();
+      assert.deepEqual(await page.evaluate(()=>{
+        const dispatch=(identity,id)=>callSoundboard.receive(room,new TextEncoder().encode(id),room.remoteParticipants.get(identity),'roda-sound-v1');
+        const before=window.effects.tone;
+        dispatch('fixture-guest-1','não existe');dispatch('fixture-guest-1','toque');dispatch('fixture-guest-1','toque');
+        return window.effects.tone-before;
+      }),2);
+      await page.getByRole('checkbox',{name:'Convidado 2',exact:true}).check();
+      assert.equal(await page.getByRole('checkbox',{name:'Convidado 2',exact:true}).isChecked(),true);
+      assert.equal(await page.evaluate(()=>{
+        const now=performance.now.bind(performance),before=window.effects.tone;
+        performance.now=()=>now()+3000;
+        try{
+          const send=id=>callSoundboard.receive(room,new TextEncoder().encode('toque'),room.remoteParticipants.get(id),'roda-sound-v1');
+          send('fixture-guest-2');send('fixture-guest-3');
+          return window.effects.tone-before;
+        }finally{delete performance.now}
+      }),2);
+      if(capture)await page.screenshot({path:screenshotPath('roda-soundboard'),animations:'disabled'});
+      await page.evaluate(()=>callSoundboard.close(room));
     }
     assert.deepEqual(errors,[]);
     console.log('PASS: isolated workspace fixture, settings and responsive layout; no real authentication/media tested');
