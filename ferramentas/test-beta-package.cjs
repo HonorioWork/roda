@@ -237,6 +237,23 @@ const uuid = n => '00000000-0000-4000-8000-' + String(n).padStart(12,'0');
   assert.equal(await budget(member,room),false);
   assert.equal(await budget(admin,channel),false);
   assert.equal(await budget(member,channel),true);
+  const storeSound=(actor,serverId=server)=>db.query("select roda_put_sound($1,$2,'Amostra','gICAgICAgIA=',1) as id",[serverId,actor]);
+  await assert.rejects(storeSound(member),{code:'42501'});
+  const custom=(await storeSound(admin)).rows[0].id;
+  for(let i=1;i<12;i++)await storeSound(admin);
+  await assert.rejects(storeSound(admin),{code:'23514'});
+
+  await identity(admin);
+  assert.deepEqual((await db.query('select name from roda_soundboard_sounds where id=$1',[custom])).rows,[{name:'Amostra'}]);
+  await assert.rejects(db.query('select pcm from roda_soundboard_sounds'),{code:'42501'});
+  assert.equal((await db.query('select roda_soundboard_pcm($1,$2) as pcm',[room,custom])).rows[0].pcm,'gICAgICAgIA=');
+  await db.query("update roda_soundboard_sounds set name='Editado' where id=$1",[custom]);
+  await identity(outsider);
+  assert.deepEqual((await db.query('select name from roda_soundboard_sounds where id=$1',[custom])).rows,[]);
+  assert.equal((await db.query('select roda_soundboard_pcm($1,$2) as pcm',[room,custom])).rows[0].pcm,null);
+  assert.deepEqual((await db.query('delete from roda_soundboard_sounds where id=$1 returning id',[custom])).rows,[]);
+  await identity(admin);
+  assert.equal((await db.query('delete from roda_soundboard_sounds where id=$1 returning id',[custom])).rows.length,1);
   console.log('PASS: clean Beta bootstrap, rerun guard, atomic assignment, member and role boundaries, authenticated attachments and bounded invitations, member authority');
  } finally {
   await db.close();

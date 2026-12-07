@@ -338,6 +338,82 @@ const server = http.createServer(async (req, res) => {
       await page.getByRole('button',{name:'Ir à mensagem',exact:true}).click();
     }
     assert.equal(await page.evaluate(()=>document.activeElement.id),'m00000000-0000-4000-8000-000000000001');
+    if(!baseline){
+      const archive=Array.from({length:260},(_,i)=>({...messages[0],id:'00000000-0000-4000-8000-'+String(260-i).padStart(12,'0'),content:'Linha do canal '+(260-i)}));
+      const compactRoute='**/rest/v1/messages?*';
+      await page.unroute(compactRoute);
+      await page.route(compactRoute,route=>{
+        const params=new URL(route.request().url()).searchParams;
+        if(params.get('content'))return route.fulfill({json:[archive.at(-61)]});
+        const cursor=params.get('or')?.match(/id\.lt\.([^)]*)/)?.[1];
+        return route.fulfill({json:archive.filter(row=>!cursor||row.id<cursor).slice(0,60)});
+      });
+      await page.evaluate(()=>{
+       const original=sb.channel;
+       sb.channel=name=>{
+        if(name!=='mgeneral')return original(name);
+        return {on(event,filter,handler){window.channelEvent=handler;return this},subscribe(){return this},async unsubscribe(){return 'ok'}};
+       };
+       return textView(ch);
+      });
+      for(let pageNo=0;pageNo<3;pageNo++){
+        await page.getByRole('button',{name:'Carregar mensagens anteriores'}).click();
+        await page.waitForFunction(total=>document.querySelectorAll('#msgs .msg').length===total,120+pageNo*60);
+      }
+      await page.getByRole('button',{name:'Usar histórico compacto'}).click();
+      assert.ok(await page.locator('#msgs .msg').count()<65);
+      await page.getByRole('button',{name:'Buscar no histórico do canal'}).click();
+      await page.getByLabel('Texto da mensagem').fill('Linha 61');
+      await page.getByRole('button',{name:'Buscar',exact:true}).click();
+      await page.getByRole('button',{name:'Ir à mensagem'}).click();
+      await page.waitForFunction(id=>document.activeElement.id==='m'+id,archive.at(-61).id);
+      const before=await page.evaluate(async()=>{
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        return document.activeElement.getBoundingClientRect().top;
+      });
+      const extra={...archive[0],id:'00000000-0000-4000-8000-000000000261',user_id:'fixture-guest-1',content:'**Nova mensagem no canal**',
+        attachment_path:'fixture/channel-compact.png',attachment_type:'image/png',attachment_name:'Imagem do canal',attachment_size:980};
+      await page.route(url=>url.pathname.includes('/storage/v1/object/')&&url.pathname.endsWith('/channel-compact.png'),async route=>route.fulfill({
+        contentType:'image/png',body:await fs.readFile(path.join(root,'icons','icon-192.png'))
+      }));
+      await page.evaluate(row=>window.channelEvent({eventType:'INSERT',new:row}),extra);
+      await page.waitForFunction(()=>document.querySelector('#msgs [role=listitem]')?.getAttribute('aria-setsize')==='241');
+      const settled=await page.evaluate(async()=>{
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        return [document.activeElement.id,document.activeElement.getBoundingClientRect().top];
+      });
+      assert.equal(settled[0],'m'+archive.at(-61).id);
+      assert.ok(Math.abs(settled[1]-before)<6,'Channel position changed '+before+' -> '+settled[1]);
+      if(capture)await page.screenshot({path:screenshotPath('roda-canal-compacto'),animations:'disabled'});
+      await page.getByRole('button',{name:'Ir para não lidas'}).click();
+      await page.locator('#msgs strong').filter({hasText:'Nova mensagem no canal'}).waitFor({timeout:5000});
+      await page.getByRole('button',{name:'Imagem do canal'}).scrollIntoViewIfNeeded();
+      await page.waitForFunction(()=>document.querySelector('#msgs img[alt="Imagem enviada: Imagem do canal"]')?.naturalWidth===192);
+      await page.locator('#msgs').evaluate(box=>{box.scrollTop=box.scrollHeight/2});
+      await page.waitForFunction(()=>Number(document.querySelector('#msgs [role=listitem]').getAttribute('aria-posinset'))<190);
+      const selection=await page.locator('#msgs').evaluate(box=>{
+        const selection=getSelection(),range=document.createRange();
+        range.selectNodeContents(box.querySelector('[data-window-id] .message-body p'));
+        selection.removeAllRanges();selection.addRange(range);
+        box.scrollTop=box.scrollHeight;
+        return selection.toString();
+      });
+      await page.getByRole('button',{name:'Usar histórico compacto'}).waitFor();
+      assert.equal(await page.locator('#msgs .msg').count(),241);
+      assert.equal(await page.evaluate(()=>getSelection().toString()),selection);
+      await page.evaluate(()=>getSelection().removeAllRanges());
+      const input=page.getByRole('textbox',{name:'Mensagem do canal'});
+      await input.fill('Começo fim');
+      await input.evaluate(node=>node.setSelectionRange(7,7));
+      await page.getByRole('button',{name:'Abrir emojis'}).click();
+      await page.getByRole('searchbox',{name:'Buscar emoji'}).fill('coracao');
+      await page.getByRole('searchbox',{name:'Buscar emoji'}).press('ArrowDown');
+      assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('aria-label')),'Coração');
+      if(capture)await page.screenshot({path:screenshotPath('roda-seletor-emojis'),animations:'disabled'});
+      await page.keyboard.press('Enter');
+      assert.equal(await input.inputValue(),'Começo ❤️fim');
+      await input.fill('');
+    }
     await page.evaluate(()=>{userSettings.appearance.theme='amoled';applySettings()});
     assert.equal(await page.locator('body').evaluate(body=>getComputedStyle(body).backgroundColor),'rgb(0, 0, 0)');
     await page.screenshot({path:path.join(root,'bin/workspace-amoled-history.png')});
@@ -451,6 +527,23 @@ const server = http.createServer(async (req, res) => {
     });
     await page.evaluate(id=>openDM({id,username:'Colega de teste',tag_number:2}),peerId);
     await page.getByText('Mensagem de histórico 64',{exact:true}).waitFor();
+    if(capture&&baseline){
+      await page.getByRole('button',{name:'Abrir perfil'}).click();
+      await page.screenshot({path:screenshotPath('roda-preview-perfil'),animations:'disabled'});
+      await page.getByRole('button',{name:'Fechar perfil'}).click();
+    }
+    if(!baseline){
+      await page.route('**/rest/v1/profiles?*',async route=>{
+        if(!new URL(route.request().url()).searchParams.get('select')?.includes('custom_status'))return route.fallback();
+        await route.fulfill({json:{display_name:'Colega da Roda',bio:'Um perfil de teste.',custom_status:'Ouvindo música'}});
+      });
+      await page.getByRole('button',{name:'Abrir perfil'}).click();
+      await page.getByText('Um perfil de teste.',{exact:true}).waitFor();
+      await page.getByText('Ouvindo música',{exact:true}).waitFor();
+      if(capture)await page.screenshot({path:screenshotPath('roda-preview-perfil'),animations:'disabled'});
+      await page.getByRole('button',{name:'Fechar perfil'}).click();
+    }
+
     assert.equal(await page.locator('#msgs .msg').count(),60);
     if(!baseline){
       await page.getByRole('button',{name:'Buscar no histórico da conversa'}).click();
@@ -787,16 +880,50 @@ const server = http.createServer(async (req, res) => {
         await page.evaluate(()=>{ch=chs.find(item=>item.id==='general');drawChs();drawMem();$('#title').textContent=ch.name;return textView(ch)});
         await page.screenshot({path:screenshotPath('roda-channel-categories'),animations:'disabled'});
       }
+      const customId='11111111-1111-4111-8111-111111111111';
+      const soundsPath='**/rest/v1/roda_soundboard_sounds?*';
+      let custom=null;
+      await page.route(soundsPath,async route=>{
+        if(route.request().method()==='PATCH'){
+          custom.name=route.request().postDataJSON().name;
+          return route.fulfill({json:{name:custom.name}});
+        }
+        return route.fulfill({json:custom?[custom]:[]});
+      });
+      await page.route('**/functions/v1/lk-token',async route=>{
+        const payload=route.request().postDataJSON();
+        assert.equal(payload.action,'upload_sound');
+        assert.equal(payload.server_id,'fixture-server');
+        assert.equal(payload.name,'Sino');
+        assert.equal(Buffer.from(payload.audio,'base64').length,44);
+        custom={id:customId,name:'Sino',duration_ms:150};
+        await route.fulfill({json:{id:custom.id,duration_ms:custom.duration_ms}});
+      });
+      await page.evaluate(()=>manageServerSounds());
+      await page.getByLabel('Nome do efeito',{exact:true}).fill('Sino');
+      await page.getByLabel('Arquivo WAV',{exact:true}).setInputFiles({name:'sino.wav',mimeType:'audio/wav',buffer:Buffer.alloc(44)});
+      await page.getByRole('button',{name:'Cadastrar efeito'}).click();
+      await page.getByText('1/12 efeitos personalizados',{exact:true}).waitFor();
+      await page.getByRole('button',{name:'Renomear',exact:true}).click();
+      await page.getByLabel('Novo nome do efeito').fill('Sino curto');
+      await page.getByRole('button',{name:'Salvar nome'}).click();
+      await page.getByText('Sino curto',{exact:true}).waitFor();
+      if(capture)await page.screenshot({path:screenshotPath('roda-sons-personalizados'),animations:'disabled'});
+      await page.getByRole('button',{name:'Fechar sons do servidor'}).click();
+      await page.unroute('**/functions/v1/lk-token');
       await page.evaluate(()=>{
         voiceView(voiceChannel);
         room.state='connected';
-        window.effects={tone:0,packets:[]};
+        window.effects={tone:0,clips:0};
+        voiceServer=srv;
         window.AudioContext=class{
           constructor(){this.state='suspended';this.currentTime=0;this.destination={}}
           async resume(){this.state='running'}
           async suspend(){this.state='suspended'}
           async close(){this.state='closed'}
           createOscillator(){return {frequency:{},connect:()=>this,start:()=>window.effects.tone++,stop(){},disconnect(){}}}
+          createBuffer(channels,count){return {getChannelData:()=>new Float32Array(count)}}
+          createBufferSource(){return {connect(){},disconnect(){},start:()=>window.effects.clips++}}
           createGain(){return {gain:{setValueAtTime(){},linearRampToValueAtTime(){},exponentialRampToValueAtTime(){}},connect(){},disconnect(){}}}
         };
         window.effectRoomId=voiceChannel.id;
@@ -838,6 +965,16 @@ const server = http.createServer(async (req, res) => {
           return window.effects.tone-before;
         }finally{delete performance.now}
       }),2);
+      await page.getByRole('button',{name:'Favoritar Sino curto'}).click();
+      assert.equal(await page.locator('.soundboard-row b').first().textContent(),'Toque');
+      assert.equal(await page.evaluate(id=>{
+        const real=performance.now.bind(performance);
+        performance.now=()=>real()+6500;
+        try{
+          callSoundboard.receive(room,new TextEncoder().encode(JSON.stringify({id,sender:'fixture-guest-3',pcm:'gICAgICAgIA='})),undefined,'roda-sound-v2');
+          return window.effects.clips;
+        }finally{delete performance.now}
+      },customId),1);
       if(capture)await page.screenshot({path:screenshotPath('roda-soundboard'),animations:'disabled'});
       await page.evaluate(()=>callSoundboard.close(room));
     }

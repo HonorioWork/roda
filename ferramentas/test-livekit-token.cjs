@@ -13,6 +13,7 @@ const serverId = '44444444-4444-4444-8444-444444444444';
 const env = {SUPABASE_URL:'https://fixture.invalid',SUPABASE_ANON_KEY:'public-fixture',LK_KEY:'fixture',
  LK_SECRET:'fixture',LK_URL:'wss://fixture.livekit.cloud',SUPABASE_SERVICE_ROLE_KEY:'service-fixture'};
 const issued = [], requests = [];
+let uploaded=null;
 let handler, visibility = false, admin = false, granted = false, revokeDuringSign = false, providerFailure = false, budgetAllowed = false, connected = false, recentRemoval = false, soundAllowed = true;
 const db = table => ({
  select(){return this},
@@ -26,10 +27,16 @@ const db = table => ({
  }
 });
 vm.runInNewContext(stripTypeScriptTypes(source), {
- Request,Response,URL,AbortSignal,btoa,
+ Request,Response,URL,AbortSignal,btoa,atob,TextDecoder,
  Deno:{serve(fn){handler=fn},env:{get:key=>env[key]}},
  createClient:(url,key,options) => {
   if(key==='service-fixture')return {rpc:async(name,args)=>{
+   if(name==='roda_put_sound'){
+    assert.equal(args.target_server,serverId);
+    assert.equal(args.actor,userId);
+    uploaded=args;
+    return {data:otherId};
+   }
    assert.equal(name,'roda_take_soundboard_budget');
    assert.equal(args.actor,userId);
    assert.equal(args.room_name,channelId);
@@ -38,6 +45,10 @@ vm.runInNewContext(stripTypeScriptTypes(source), {
   assert.equal(options.global.headers.Authorization,'Bearer fixture-user');
   return {auth:{getUser:async()=>({data:{user:{id:userId}}})},from:db,
    rpc:async(name,args)=>{
+    if(name==='roda_soundboard_pcm'){
+     assert.equal(args.target_channel,channelId);
+     return {data:args.target_sound===otherId?uploaded?.audio:null};
+    }
     if(name==='roda_can_send_sound'){
      assert.equal(args.target_channel,channelId);
      return {data:soundAllowed};
@@ -126,5 +137,26 @@ const action = {action:'reconcile_private_room',channel_id:channelId,user_id:oth
  assert.match(requests.at(-1).path,/\/SendData$/);
  assert.equal(requests.at(-1).body.topic,'roda-sound-v2');
  assert.deepEqual(JSON.parse(atob(requests.at(-1).body.data)),{id:'brilho',sender:userId});
+ const bytes=Buffer.alloc(44+1600);
+ bytes.write('RIFF');bytes.writeUInt32LE(bytes.length-8,4);bytes.write('WAVEfmt ',8);
+ bytes.writeUInt32LE(16,16);bytes.writeUInt16LE(1,20);bytes.writeUInt16LE(1,22);
+ bytes.writeUInt32LE(8000,24);bytes.writeUInt32LE(16000,28);bytes.writeUInt16LE(2,32);bytes.writeUInt16LE(16,34);
+ bytes.write('data',36);bytes.writeUInt32LE(1600,40);
+ const upload={action:'upload_sound',server_id:serverId,name:'Som local',audio:bytes.toString('base64')};
+ admin=false;
+ assert.equal((await request(upload)).status,403);
+ admin=true;
+ assert.equal((await request({...upload,audio:'AAECAw=='})).status,400);
+ assert.equal((await request({...upload,audio:'a'.repeat(535000)})).status,400);
+ const invalid=Buffer.from(bytes);invalid.writeUInt32LE(1,4);
+ assert.equal((await request({...upload,audio:invalid.toString('base64')})).status,400);
+ const over=Buffer.alloc(44+20002);bytes.copy(over,0,0,44);over.writeUInt32LE(over.length-8,4);over.writeUInt32LE(over.length-44,40);
+ assert.equal((await request({...upload,audio:over.toString('base64')})).status,400);
+ assert.equal((await request(upload)).status,201);
+ assert.equal(uploaded.milliseconds,100);
+ assert.equal(Buffer.from(uploaded.audio,'base64').length,800);
+ assert.equal((await request({...sound,effect_id:serverId})).status,404);
+ assert.equal((await (await request({...sound,effect_id:otherId})).json()).pcm,uploaded.audio);
+ assert.deepEqual(JSON.parse(atob(requests.at(-1).body.data)),{id:otherId,sender:userId,pcm:uploaded.audio});
  console.log('PASS: private room authorization and review, server relay rejects rate-limit and room absence');
 })().catch(error=>{console.error(error);process.exitCode=1});

@@ -15,6 +15,61 @@ const json = (body: Record<string, unknown>, status = 200) => new Response(JSON.
 const soundEffects = new Set(["brilho", "toque", "fim"]);
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
+function decodeSoundWav(encoded: string) {
+  if(encoded.length>524288 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded))throw new Error("Arquivo inválido");
+  const bytes=Uint8Array.from(atob(encoded),char=>char.charCodeAt(0));
+  const view=new DataView(bytes.buffer);
+  const tag=(at:number)=>String.fromCharCode(...bytes.subarray(at,at+4));
+  if(bytes.length<44||tag(0)!=="RIFF"||tag(8)!=="WAVE"||view.getUint32(4,true)+8!==bytes.length)throw new Error("WAV inválido");
+  let channels=0,rate=0,align=0,start=0,size=0,formatFound=false,dataFound=false;
+  for(let at=12;at<bytes.length;){
+    if(at+8>bytes.length)throw new Error("Bloco WAV incompleto");
+    const length=view.getUint32(at+4,true),body=at+8,next=body+length+(length%2);
+    if(next>bytes.length)throw new Error("Bloco WAV excede o arquivo");
+    if(tag(at)==="fmt "){
+      if(formatFound||length<16||view.getUint16(body,true)!==1||view.getUint16(body+14,true)!==16)throw new Error("Use PCM de 16 bits");
+      formatFound=true;
+      channels=view.getUint16(body+2,true);rate=view.getUint32(body+4,true);align=view.getUint16(body+12,true);
+      if(![1,2].includes(channels)||rate<8000||rate>48000||align!==channels*2||
+         view.getUint32(body+8,true)!==rate*align)throw new Error("Formato PCM incompatível");
+    }
+    if(tag(at)==="data"){
+      if(dataFound)throw new Error("Áudio duplicado");
+      dataFound=true;start=body;size=length;
+    }
+    at=next;
+  }
+  if(!formatFound||!dataFound||size%align)throw new Error("Amostras inválidas");
+  const count=size/align;
+  if(count/rate<.001||count/rate>1.25)throw new Error("O efeito deve durar até 1,25 segundo");
+  const output=new Uint8Array(Math.ceil(count*8000/rate));
+  for(let index=0;index<output.length;index++){
+    const from=Math.floor(index*rate/8000),to=Math.min(count,Math.floor((index+1)*rate/8000));
+    let sum=0;
+    for(let frame=from;frame<to;frame++)for(let side=0;side<channels;side++)
+      sum+=view.getInt16(start+frame*align+side*2,true);
+    output[index]=Math.max(0,Math.min(255,Math.round(sum/Math.max(1,(to-from)*channels)/256+128)));
+  }
+  return {pcm:btoa(String.fromCharCode(...output)),durationMs:Math.ceil(output.length/8)};
+}
+
+async function readVoiceBody(request:Request) {
+  const reader=request.body?.getReader();
+  if(!reader)return null;
+  const decoder=new TextDecoder('utf-8',{fatal:true});
+  let text='',size=0;
+  try{
+    for(;;){
+      const {value,done}=await reader.read();
+      if(done)break;
+      size+=value.byteLength;
+      if(size>530000){await reader.cancel();throw new Error("Pedido muito grande")}
+      text+=decoder.decode(value,{stream:true});
+    }
+    return JSON.parse(text+decoder.decode());
+  }finally{reader.releaseLock()}
+}
+
 Deno.serve(async (request: Request) => {
   if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: cors });
   if (request.method !== "POST") return json({ error: "Use POST para entrar na sala." }, 405);
@@ -39,15 +94,43 @@ Deno.serve(async (request: Request) => {
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) return json({ error: "Sua sessão expirou. Entre novamente." }, 401);
 
-    let body: { action?: unknown; channel_id?: unknown; peer_id?: unknown; user_id?: unknown; effect_id?: unknown };
-    try { body = await request.json(); }
+    let body: { action?: unknown; channel_id?: unknown; peer_id?: unknown; user_id?: unknown; effect_id?: unknown; server_id?: unknown; name?: unknown; audio?: unknown };
+    try { body = await readVoiceBody(request); }
     catch { return json({ error: "Envie um pedido válido." }, 400); }
 
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Envie um pedido válido." }, 400);
+    function serviceClient() {
+      let serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+      if (!serviceKey) {
+        try {
+          serviceKey = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}").default;
+        } catch { /* configuração padrão ausente */ }
+      }
+      return serviceKey ? createClient(supabaseUrl!, serviceKey, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      }) : null;
+    }
+
+    if(body.action==="upload_sound"){
+      if(typeof body.server_id!=="string"||!uuid.test(body.server_id)||
+         typeof body.name!=="string"||body.name.trim().length<1||body.name.trim().length>40||
+         typeof body.audio!=="string")return json({error:"Informe o servidor, nome e arquivo WAV."},400);
+      const {data:admin,error:adminError}=await supabase.rpc("is_admin",{target_server:body.server_id});
+      if(adminError||admin!==true)return json({error:"Apenas administradores podem cadastrar efeitos."},403);
+      let sound;
+      try{sound=decodeSoundWav(body.audio)}catch{return json({error:"Use um WAV PCM de 16 bits com até 1,25 segundo e 384 KiB."},400)}
+      const service=serviceClient();
+      if(!service)return json({error:"Cadastro de efeitos indisponível."},503);
+      const {data,error}=await service.rpc("roda_put_sound",{
+        target_server:body.server_id,actor:user.id,label:body.name.trim(),audio:sound.pcm,milliseconds:sound.durationMs,
+      });
+      if(error||typeof data!=="string")return json({error:error?.code==="23514"?"O servidor já tem 12 efeitos.":"Não foi possível cadastrar o efeito."},error?.code==="23514"?409:503);
+      return json({id:data,duration_ms:sound.durationMs},201);
+    }
     const reconcile = body.action === "reconcile_private_room";
     const sendSound = body.action === "send_sound";
     const effect = body.effect_id;
-    if (sendSound && (typeof effect !== "string" || !soundEffects.has(effect))) {
+    if (sendSound && (typeof effect !== "string" || !soundEffects.has(effect) && !uuid.test(effect))) {
       return json({ error: "Efeito desconhecido." }, 400);
     }
     if (body.action !== undefined && !reconcile && !sendSound) return json({ error: "Ação inválida." }, 400);
@@ -99,18 +182,6 @@ Deno.serve(async (request: Request) => {
     let secret = Deno.env.get("LK_SECRET");
     let url = Deno.env.get("LK_URL");
 
-    function serviceClient() {
-      let serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
-      if (!serviceKey) {
-        try {
-          serviceKey = JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") || "{}").default;
-        } catch { /* configuração padrão ausente */ }
-      }
-      return serviceKey ? createClient(supabaseUrl!, serviceKey, {
-        auth: { persistSession: false, autoRefreshToken: false },
-      }) : null;
-    }
-
     // Somente service_role pode obter as credenciais de mídia do Vault.
     if (!key || !secret || !url) {
       const { data: config } = (await serviceClient()?.rpc("roda_voice_config").single()) || {};
@@ -145,6 +216,13 @@ Deno.serve(async (request: Request) => {
         const permission=await canSendInChannel();
         if (permission === null) return json({error:"Permissões de efeitos indisponíveis."},503);
         if (!permission) return json({error:"Você não pode enviar efeitos neste canal."},403);
+        let pcm:string|null=null;
+        if(typeof effect==="string"&&!soundEffects.has(effect)){
+          if(!channelRoom)return json({error:"Este efeito pertence a um servidor."},400);
+          const {data,error}=await supabase.rpc("roda_soundboard_pcm",{target_channel:roomName,target_sound:effect});
+          if(error||typeof data!=="string")return json({error:"Efeito indisponível neste canal."},404);
+          pcm=data;
+        }
         const service = serviceClient();
         if (!service) return json({ error: "Soundboard indisponível." }, 503);
         const { data: budget, error: budgetError } = await service.rpc("roda_take_soundboard_budget", {
@@ -165,9 +243,9 @@ Deno.serve(async (request: Request) => {
         const result = await roomRequest("SendData", {
           topic: "roda-sound-v2",
           kind: "RELIABLE",
-          data: btoa(JSON.stringify({id: effect, sender: user.id})),
+          data: btoa(JSON.stringify({id: effect, sender: user.id,...(pcm?{pcm}:{})})),
         });
-        return result.ok ? json({ sent: true }) : json({ error: "Não foi possível enviar o efeito." }, 502);
+        return result.ok ? json({ sent: true,...(pcm?{pcm}:{}) }) : json({ error: "Não foi possível enviar o efeito." }, 502);
       }
       let identities: string[];
       if (typeof requestedUser === "string") {

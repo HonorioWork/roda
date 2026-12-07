@@ -7,6 +7,7 @@ const callSoundboard=(()=>{
  ]);
  const states=new WeakMap();
  const decoder=new TextDecoder();
+ const soundId=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  const stateFor=active=>{
   if(!states.has(active))states.set(active,{volume:.35,muted:new Set(),lastBySender:new Map(),lastSend:-Infinity,lastReceive:-Infinity});
   return states.get(active);
@@ -28,19 +29,35 @@ const callSoundboard=(()=>{
    oscillator.start(start);oscillator.stop(start+.15);
   });
  }
+ function playClip(state,pcm){
+  const audio=state.audio;
+  if(audio?.state!=='running'||state.volume<=0||typeof pcm!=='string'||pcm.length>13336)return;
+  let data;
+  try{data=atob(pcm)}catch{return}
+  if(!data.length||data.length>10000)return;
+  const buffer=audio.createBuffer(1,data.length,8000);
+  const output=buffer.getChannelData(0);
+  for(let i=0;i<data.length;i++)output[i]=(data.charCodeAt(i)-128)/128;
+  const source=audio.createBufferSource(),gain=audio.createGain();
+  source.buffer=buffer;
+  gain.gain.value=state.volume*.65;
+  source.connect(gain);gain.connect(audio.destination);
+  source.onended=()=>{source.disconnect();gain.disconnect()};
+  source.start();
+ }
  function receive(active,payload,participant,packetTopic){
-  if(packetTopic!==topic||participant||!isActive(active)||!(payload instanceof Uint8Array)||payload.length>100)return;
+  if(packetTopic!==topic||participant||!isActive(active)||!(payload instanceof Uint8Array)||payload.length>13800)return;
   let packet;
   try{packet=JSON.parse(decoder.decode(payload))}catch{return}
   const id=packet?.id,sender=packet?.sender;
-  if(!sounds.has(id)||typeof sender!=='string'||!active.remoteParticipants.has(sender))return;
+  if(typeof id!=='string'||!sounds.has(id)&&!soundId.test(id)||typeof sender!=='string'||!active.remoteParticipants.has(sender))return;
   const state=states.get(active),now=performance.now();
   if(state?.audio?.state!=='running'||state.muted.has(sender)||
      now-state.lastReceive<650||now-(state.lastBySender.get(sender)??-Infinity)<2500)return;
   state.lastReceive=now;
   for(const [identity,last] of state.lastBySender)if(now-last>=2500)state.lastBySender.delete(identity);
   state.lastBySender.set(sender,now);
-  play(state,id);
+  if(sounds.has(id))play(state,id);else playClip(state,packet.pcm);
  }
  function close(active){
   if(!active)return;
@@ -80,13 +97,13 @@ const callSoundboard=(()=>{
   const favorites=new Set();
   try{
    const saved=JSON.parse(localStorage.getItem(favoritesKey)||'[]');
-   if(Array.isArray(saved))for(const id of saved)if(sounds.has(id))favorites.add(id);
+   if(Array.isArray(saved))for(const id of saved.slice(0,64))if(sounds.has(id)||typeof id==='string'&&soundId.test(id))favorites.add(id);
   }catch{/* Use the default order when storage is unavailable. */}
   const soundList=el('div',{className:'soundboard-list'});
   const rows=new Map();
-  const reorder=()=>soundList.append(...[...sounds.keys()]
+  const reorder=()=>soundList.append(...[...rows.keys()]
    .sort((a,b)=>Number(favorites.has(b))-Number(favorites.has(a))).map(id=>rows.get(id)));
-  for(const [id,sound] of sounds){
+  function addSound(id,sound){
    const favorite=el('button',{type:'button',ariaLabel:'Favoritar '+sound.label});
    function showFavorite(){
     favorite.textContent=favorites.has(id)?'★':'☆';
@@ -96,7 +113,7 @@ const callSoundboard=(()=>{
    favorite.onclick=()=>{
     if(favorites.has(id))favorites.delete(id);else favorites.add(id);
     try{
-     localStorage.setItem(favoritesKey,JSON.stringify([...favorites]));
+     localStorage.setItem(favoritesKey,JSON.stringify([...favorites].slice(-64)));
     }catch{status.textContent='O navegador não salvou os favoritos para a próxima sessão.'}
     showFavorite();reorder();favorite.focus();
    };
@@ -108,8 +125,16 @@ const callSoundboard=(()=>{
     try{
      // A prévia não muda o consentimento para escutar pacotes remotos.
      const preview={audio:new Audio(),volume:state.volume};
-     try{await preview.audio.resume();if(isActive(active))play(preview,id)}
-     finally{setTimeout(()=>preview.audio.close().catch(()=>{}),300)}
+     try{
+      await preview.audio.resume();
+      if(!isActive(active))return;
+      if(sounds.has(id))play(preview,id);
+      else{
+       const {data,error}=await sb.rpc('roda_soundboard_pcm',{target_channel:voiceChannel?.id,target_sound:id});
+       if(error||typeof data!=='string')throw new Error('Efeito indisponível');
+       if(isActive(active))playClip(preview,data);
+      }
+     }finally{setTimeout(()=>preview.audio.close().catch(()=>{}),sounds.has(id)?300:1350)}
     }catch{status.textContent='Não foi possível ouvir a prévia.'}
    }}),
    el('button',{textContent:'Enviar',ariaLabel:'Enviar efeito '+sound.label,onclick:async()=>{
@@ -121,11 +146,19 @@ const callSoundboard=(()=>{
      const {data,error}=await sb.functions.invoke('lk-token',{body:{...target,action:'send_sound',effect_id:id}});
      if(error?.context?.status===429){status.textContent='Espere antes de enviar outro efeito.';return}
      if(error||data?.sent!==true)throw new Error('Envio recusado');
-     if(isActive(active)){play(state,id);status.textContent='Efeito enviado à chamada.'}
+     if(isActive(active)){if(sounds.has(id))play(state,id);else playClip(state,data.pcm);status.textContent='Efeito enviado à chamada.'}
     }catch{status.textContent='Não foi possível enviar este efeito.'}
    }})));
   }
+  for(const [id,sound] of sounds)addSound(id,sound);
   reorder();
+  const serverId=voiceChannel?.private?null:voiceServer?.id;
+  if(serverId)sb.from('roda_soundboard_sounds').select('id,name').eq('server_id',serverId).order('created_at').limit(12)
+   .then(({data})=>{
+    if(!dialog.open||!isActive(active)||voiceServer?.id!==serverId)return;
+    for(const row of data||[])addSound(row.id,{label:row.name});
+    reorder();
+   }).catch(()=>{});
   const muteList=[...active.remoteParticipants.values()].map(participant=>{
    const identity=participant.identity;
    const mute=el('input',{type:'checkbox',checked:state.muted.has(identity),onchange:event=>{

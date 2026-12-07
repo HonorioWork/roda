@@ -35,6 +35,12 @@ window.createHistoryWindow = function createHistoryWindow(box, rows, renderRow, 
   const index=indexAt(box.scrollTop);
   return {id:entries[index]?.id,offset:box.scrollTop-offsets[index]};
  }
+ function visualAnchor(){
+  const boundary=box.getBoundingClientRect().top;
+  const row=Array.from(content.children).find(element=>element.getBoundingClientRect().bottom>boundary);
+  if(!row)return anchor();
+  return {id:row.dataset.windowId,offset:boundary-row.getBoundingClientRect().top,visual:true};
+ }
  function restore(previous){
   const index=indices.get(previous.id);
   if(index!==undefined)box.scrollTop=offsets[index]+previous.offset;
@@ -125,6 +131,14 @@ window.createHistoryWindow = function createHistoryWindow(box, rows, renderRow, 
   update();
   if(focus)mounted.get(item.id)?.firstElementChild.focus({preventScroll:true});
  }
+ function restoreVisual(position){
+  restore(position);update();
+  const row=mounted.get(position.id);
+  if(position.visual&&row){
+   box.scrollTop+=row.getBoundingClientRect().top-box.getBoundingClientRect().top+position.offset;
+   update();
+  }
+ }
  box.addEventListener('scroll',schedule,{passive:true});
  box.addEventListener('keydown',keyboard);
  document.addEventListener('selectionchange',schedule);
@@ -147,20 +161,8 @@ window.createHistoryWindow = function createHistoryWindow(box, rows, renderRow, 
    for(const row of mounted.values())observer.observe(row);
    update();
   },
-  anchor(){
-   const boundary=box.getBoundingClientRect().top;
-   const row=Array.from(content.children).find(element=>element.getBoundingClientRect().bottom>boundary);
-   if(!row)return anchor();
-   return {id:row.dataset.windowId,offset:boundary-row.getBoundingClientRect().top,visual:true};
-  },
-  restore(position){
-   restore(position);update();
-   const row=mounted.get(position.id);
-   if(position.visual&&row){
-    box.scrollTop+=row.getBoundingClientRect().top-box.getBoundingClientRect().top+position.offset;
-    update();
-   }
-  },
+  anchor:visualAnchor,
+  restore:restoreVisual,
   reveal(id){
    const index=indices.get(id);
    if(index===undefined)return false;
@@ -169,15 +171,14 @@ window.createHistoryWindow = function createHistoryWindow(box, rows, renderRow, 
   },
   nodes(){return Array.from(mounted,([id,row])=>[id,row.firstElementChild])},
   replace(items){
-   const previous=anchor();
+   const previous=visualAnchor();
    const atEnd=box.scrollHeight-box.scrollTop-box.clientHeight<4;
    const nextIds=new Set(items.map(item=>item.id));
    for(const id of measured.keys())if(!nextIds.has(id))measured.delete(id);
-   entries=items;rebuild();update();
+   entries=items;rebuild();
    if(disposed)return;
-   if(atEnd)box.scrollTop=box.scrollHeight;
-   else restore(previous);
-   update();
+   if(atEnd){update();box.scrollTop=box.scrollHeight;update()}
+   else restoreVisual(previous);
   },
   dispose(){
    disposed=true;
