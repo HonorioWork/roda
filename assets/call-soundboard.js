@@ -74,7 +74,31 @@ const callSoundboard=(()=>{
    }catch{status.textContent='O navegador bloqueou a reprodução.'}
   };
   const volume=el('input',{type:'range',min:0,max:.55,step:.05,value:state.volume,ariaLabel:'Volume dos efeitos',oninput:event=>state.volume=Number(event.target.value)});
-  const rows=[...sounds].map(([id,sound])=>el('div',{className:'soundboard-row'},el('b',{textContent:sound.label}),
+  const favoritesKey='roda-sound-favorites:'+me.id;
+  const favorites=new Set();
+  try{
+   const saved=JSON.parse(localStorage.getItem(favoritesKey)||'[]');
+   if(Array.isArray(saved))for(const id of saved)if(sounds.has(id))favorites.add(id);
+  }catch{/* Use the default order when storage is unavailable. */}
+  const soundList=el('div',{className:'soundboard-list'});
+  const rows=new Map();
+  const reorder=()=>soundList.append(...[...sounds.keys()]
+   .sort((a,b)=>Number(favorites.has(b))-Number(favorites.has(a))).map(id=>rows.get(id)));
+  for(const [id,sound] of sounds){
+   const favorite=el('button',{type:'button',ariaLabel:'Favoritar '+sound.label});
+   function showFavorite(){
+    favorite.textContent=favorites.has(id)?'★':'☆';
+    favorite.setAttribute('aria-pressed',String(favorites.has(id)));
+   }
+   showFavorite();
+   favorite.onclick=()=>{
+    if(favorites.has(id))favorites.delete(id);else favorites.add(id);
+    try{
+     localStorage.setItem(favoritesKey,JSON.stringify([...favorites]));
+    }catch{status.textContent='O navegador não salvou os favoritos para a próxima sessão.'}
+    showFavorite();reorder();favorite.focus();
+   };
+   rows.set(id,el('div',{className:'soundboard-row'},el('b',{textContent:sound.label}),favorite,
    el('button',{textContent:'Prévia',ariaLabel:'Ouvir prévia de '+sound.label,onclick:async()=>{
     const now=performance.now();
     if(now-(state.lastPreview??-Infinity)<350)return;
@@ -95,6 +119,8 @@ const callSoundboard=(()=>{
      if(isActive(active)){play(state,id);status.textContent='Efeito enviado à chamada.'}
     }catch{status.textContent='Não foi possível enviar este efeito.'}
    }})));
+  }
+  reorder();
   const muteList=[...active.remoteParticipants.values()].map(participant=>{
    const identity=participant.identity;
    const mute=el('input',{type:'checkbox',checked:state.muted.has(identity),onchange:event=>{
@@ -104,7 +130,7 @@ const callSoundboard=(()=>{
   });
   dialog.append(el('div',{className:'quick-heading'},el('strong',{textContent:'Efeitos da chamada'}),
    el('button',{textContent:'×',ariaLabel:'Fechar efeitos da chamada',onclick:()=>dialog.close()})),
-   listen,el('label',{className:'soundboard-volume'},document.createTextNode('Volume dos efeitos'),volume),...rows,
+   listen,el('label',{className:'soundboard-volume'},document.createTextNode('Volume dos efeitos'),volume),soundList,
    ...(muteList.length?[el('h3',{textContent:'Silenciar efeitos de'}),...muteList]:[]),status);
   dialog.addEventListener('close',()=>{state.dialog=null;dialog.remove()},{once:true});
   document.body.append(dialog);dialog.showModal();renderListen();

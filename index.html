@@ -471,8 +471,30 @@ async function editChannelAccess(channel){
  const status=el('p',{className:'muted',role:'status',textContent:'Carregando permissões…'});
  const list=el('div',{className:'chat-search-results'});
  const change=el('button',{type:'button',disabled:true});
+ const retry=el('button',{type:'button',hidden:channel.kind!=='voice'||!channel.is_private,textContent:'Revisar acessos na voz'});
+ let failedReview=null;
+ async function reviewVoice(memberId){
+  if(channel.kind!=='voice')return;
+  try{
+   const body={action:'reconcile_private_room',channel_id:channel.id};
+   if(memberId)body.user_id=memberId;
+   const {data,error}=await sb.functions.invoke('lk-token',{body});
+   if(error||!Number.isInteger(data?.removed))throw new Error('Revisão indisponível');
+   failedReview=null;
+   status.textContent='Sala de voz revisada.';
+  }catch{
+   failedReview={memberId};
+   status.textContent='A revisão da voz falhou. Use Revisar acessos na voz para repetir.';
+  }
+ }
+ retry.onclick=async()=>{
+  if(!usable())return;
+  busy=true;retry.disabled=true;
+  try{await reviewVoice(failedReview?.memberId)}
+  finally{busy=false;retry.disabled=false}
+ };
  dialog.append(el('div',{className:'quick-heading'},el('strong',{textContent:'Acesso a '+channel.name}),
-  el('button',{type:'button',textContent:'×',ariaLabel:'Fechar acesso ao canal',onclick:()=>dialog.close()})),change,status,list);
+  el('button',{type:'button',textContent:'×',ariaLabel:'Fechar acesso ao canal',onclick:()=>dialog.close()})),change,retry,status,list);
  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
  document.body.append(dialog);dialog.showModal();
  const allowed=new Set();
@@ -494,7 +516,8 @@ async function editChannelAccess(channel){
      const {error}=grant?await table.insert({server_id:serverId,channel_id:channel.id,user_id:member.user_id}):
       await table.delete().eq('server_id',serverId).eq('channel_id',channel.id).eq('user_id',member.user_id);
      if(error)throw error;
-     if(grant)allowed.add(member.user_id);else allowed.delete(member.user_id);
+     if(grant)allowed.add(member.user_id);
+     else{allowed.delete(member.user_id);await reviewVoice(member.user_id)}
     }catch{check.checked=!grant;status.textContent='Não foi possível alterar a permissão.'}
     finally{busy=false;check.disabled=false}
    };
@@ -511,7 +534,10 @@ async function editChannelAccess(channel){
    if(error)throw error;
    channel.is_private=data.is_private;
    if(current())drawChs();
+   failedReview=null;
+   retry.hidden=channel.kind!=='voice'||!makePrivate;
    if(dialog.open)render();
+   if(makePrivate)await reviewVoice();
   }catch{status.textContent='Não foi possível alterar a visibilidade.'}
   finally{busy=false;change.disabled=false}
  };
@@ -582,10 +608,27 @@ function restoreDraft(input,id){try{input.value=localStorage.getItem(draftKey(id
 function clearDraft(id){try{localStorage.removeItem(draftKey(id))}catch{}}
 async function getReadAt(channelId){const fallback=()=>{try{return localStorage.getItem('roda-read:'+me.id+':'+channelId)}catch{return null}};const{data,error}=await sb.from('read_states').select('last_read_at').eq('user_id',me.id).eq('channel_id',channelId).maybeSingle();return error?fallback():data?.last_read_at||fallback()}
 let readTimer;function markChannelRead(channelId){clearTimeout(readTimer);readTimer=setTimeout(async()=>{const value=new Date().toISOString();try{localStorage.setItem('roda-read:'+me.id+':'+channelId,value)}catch{}await sb.from('read_states').upsert({user_id:me.id,channel_id:channelId,last_read_at:value},{onConflict:'user_id,channel_id'})},350)}
+async function verifyOpenChannel(channel,serverId,account){
+ if(ch!==channel||srv?.id!==serverId||me?.id!==account)return;
+ const {data,error}=await sb.from('channels').select('id').eq('id',channel.id).maybeSingle();
+ if(error||data||ch!==channel||srv?.id!==serverId||me?.id!==account)return;
+ if(voiceChannel?.id===channel.id)await leaveVoice();
+ if(ch!==channel||srv?.id!==serverId||me?.id!==account)return;
+ chs=chs.filter(item=>item.id!==channel.id);
+ document.querySelector('.channel-search-dialog[open]')?.close();
+ pickCh(chs[0]||null);drawChs();
+ toast('Este canal não está mais disponível.');
+}
 function pickCh(c){stopSocial();viewMode='server';parkVoice();if(rt){sb.removeChannel(rt);rt=null}if(!c){ch=null;$('#view').replaceChildren(EmptyState('#','Sem canais','Este servidor ainda não tem canais.'));return;}if(rt){sb.removeChannel(rt);rt=null}
   if(srv?.id){userSettings.navigation.lastChannels={...(userSettings.navigation.lastChannels||{}),[srv.id]:c.id};persistUserSettings(userSettings).catch(()=>{})}
  ch=c;drawChs();drawMem();$('#title').textContent=(c.kind==='text'?'# ':'🔊 ')+c.name;note('');
- c.kind==='text'?textView(c):voiceView(c);refreshCallRoster();rosterTimer=setInterval(refreshCallRoster,20000)}
+ c.kind==='text'?textView(c):voiceView(c);refreshCallRoster();
+ const currentServer=srv?.id,account=me?.id;
+ rosterTimer=setInterval(()=>{
+  refreshCallRoster();
+  verifyOpenChannel(c,currentServer,account).catch(()=>{});
+ },20000)
+}
 const pendingMessageDeletes=new Map();
 const MESSAGE_FILE_BUCKET='message-files',MAX_MESSAGE_FILE_SIZE=20*1024*1024;
 function formatFileSize(bytes){const value=Number(bytes)||0;if(value<1024)return value+' B';if(value<1024*1024)return (value/1024).toFixed(value<10240?1:0)+' KB';return (value/(1024*1024)).toFixed(value<10485760?1:0)+' MB'}
@@ -599,14 +642,50 @@ function createAttachmentPicker(onChange){
 async function uploadMessageFile(file){
  if(!file)return null;if(file.size>MAX_MESSAGE_FILE_SIZE)throw new Error('O arquivo deve ter no máximo 20 MB.');
  const id=crypto.randomUUID?.()||Date.now()+'-'+Math.random().toString(16).slice(2),path=me.id+'/'+id+'-'+safeMessageFileName(file.name);
- const{error}=await sb.storage.from(MESSAGE_FILE_BUCKET).upload(path,file,{contentType:file.type||'application/octet-stream',cacheControl:'3600',upsert:false});if(error)throw error;
+ const{error}=await sb.storage.from(MESSAGE_FILE_BUCKET).upload(path,file,{contentType:file.type||'application/octet-stream',cacheControl:'60',upsert:false});if(error)throw error;
  return{attachment_path:path,attachment_name:file.name,attachment_type:file.type||'application/octet-stream',attachment_size:file.size}
 }
 async function removeUploadedFile(path){if(path)await sb.storage.from(MESSAGE_FILE_BUCKET).remove([path]).catch(()=>{})}
 function attachmentNode(message){
- if(!message?.attachment_path)return null;const isImage=String(message.attachment_type||'').startsWith('image/'),frame=el('div',{className:'message-attachment'},el('span',{className:'attachment-loading',textContent:'Carregando '+(isImage?'imagem':'arquivo')+'…'}));
- sb.storage.from(MESSAGE_FILE_BUCKET).createSignedUrl(message.attachment_path,3600).then(({data,error})=>{if(error||!data?.signedUrl)throw error||new Error('Link indisponível');const label=message.attachment_name||'Arquivo';if(isImage){const image=el('img',{alt:'Imagem enviada: '+label,loading:'lazy'});if(nativeWindows&&nativeWindowHidden){image.dataset.rodaMemorySrc=data.signedUrl;nativeParkedImages.add(image)}else image.src=data.signedUrl;const link=el('a',{href:data.signedUrl,target:'_blank',rel:'noopener',title:'Abrir '+label},image);frame.replaceChildren(link,el('small',{textContent:label+' · '+formatFileSize(message.attachment_size)}))}else frame.replaceChildren(el('a',{className:'file-download',href:data.signedUrl,target:'_blank',rel:'noopener',download:label,title:'Baixar '+label},Icon('plus',18),el('span',{className:'truncate',textContent:label,title:label}),el('small',{textContent:formatFileSize(message.attachment_size)})))}).catch(()=>frame.replaceChildren(el('span',{className:'attachment-error',textContent:'Não foi possível abrir este anexo.'})));
- return frame
+ if(!message?.attachment_path)return null;
+ const isImage=String(message.attachment_type||'').startsWith('image/');
+ const label=message.attachment_name||'Arquivo',account=me.id;
+ const frame=el('div',{className:'message-attachment'});
+ const status=el('small',{className:'muted',role:'status'});
+ const download=el('button',{type:'button',className:'file-download',title:'Baixar '+label},
+  Icon('plus',18),el('span',{className:'truncate',textContent:label}));
+ download.onclick=async()=>{
+  download.disabled=true;status.textContent='Verificando acesso…';
+  try{
+   const{data,error}=await sb.storage.from(MESSAGE_FILE_BUCKET).download(message.attachment_path);
+   if(error||!data)throw new Error('Arquivo indisponível');
+   if(me?.id!==account||!frame.isConnected)return;
+   const url=URL.createObjectURL(data);
+   el('a',{href:url,download:label}).click();
+   setTimeout(()=>URL.revokeObjectURL(url),1000);
+   status.textContent='';
+  }catch{status.textContent='Não foi possível baixar este anexo.'}
+  finally{download.disabled=false}
+ };
+ frame.append(download,el('small',{textContent:formatFileSize(message.attachment_size)}),status);
+ if(isImage){
+  const image=el('img',{alt:'Imagem enviada: '+label});
+  const preview=async()=>{
+   try{
+    const{data,error}=await sb.storage.from(MESSAGE_FILE_BUCKET).createSignedUrl(message.attachment_path,120);
+    if(error||!data?.signedUrl||me?.id!==account||!frame.isConnected)return;
+    if(nativeWindows&&nativeWindowHidden){image.dataset.rodaMemorySrc=data.signedUrl;nativeParkedImages.add(image)}
+    else image.src=data.signedUrl;
+    frame.prepend(image);
+   }catch{/* O botão de download continua disponível. */}
+  };
+  const observer=new IntersectionObserver(entries=>{
+   if(entries.some(entry=>entry.isIntersecting)){observer.disconnect();preview()}
+   else if(!frame.isConnected)observer.disconnect();
+  },{rootMargin:'150px'});
+  observer.observe(frame);
+ }
+ return frame;
 }
 function appendMessageText(body,content){
  const blocks=content.split(/(^```[^\n]*\n[\s\S]*?^```[ \t]*(?=\n|$))/m);

@@ -482,6 +482,25 @@ const server = http.createServer(async (req, res) => {
       assert.equal(grants,1);
       if(capture)await page.screenshot({path:screenshotPath('roda-channel-access'),animations:'disabled'});
       await page.getByRole('button',{name:'Fechar acesso ao canal'}).click();
+      await page.evaluate(()=>{
+        chs.push({id:'fixture-private-voice',name:'Voz restrita',kind:'voice',is_private:true});
+        drawChs();
+      });
+      let reviews=0;
+      await page.route('**/functions/v1/lk-token',async route=>{
+        assert.deepEqual(route.request().postDataJSON(),{action:'reconcile_private_room',channel_id:'fixture-private-voice'});
+        reviews++;
+        await route.fulfill(reviews===1?{status:502,json:{error:'fixture'}}:{json:{removed:1}});
+      });
+      await page.getByRole('button',{name:'Acesso a Voz restrita',exact:true}).click();
+      await page.getByRole('button',{name:'Revisar acessos na voz'}).click();
+      await page.getByText('A revisão da voz falhou.',{exact:false}).waitFor();
+      if(capture)await page.screenshot({path:screenshotPath('roda-beta-revisao-voz'),animations:'disabled'});
+      await page.getByRole('button',{name:'Revisar acessos na voz'}).click();
+      await page.getByText('Sala de voz revisada.',{exact:true}).waitFor();
+      assert.equal(reviews,2);
+      await page.getByRole('button',{name:'Fechar acesso ao canal'}).click();
+      await page.unroute('**/functions/v1/lk-token');
       if(capture){
         await page.evaluate(()=>{ch=chs.find(item=>item.id==='general');drawChs();drawMem();$('#title').textContent=ch.name;return textView(ch)});
         await page.screenshot({path:screenshotPath('roda-channel-categories'),animations:'disabled'});
@@ -501,6 +520,11 @@ const server = http.createServer(async (req, res) => {
         room.localParticipant.publishData=async(bytes,options)=>window.effects.packets.push([new TextDecoder().decode(bytes),options.topic]);
       });
       await page.getByRole('button',{name:'Efeitos da chamada',exact:true}).click();
+      await page.getByRole('button',{name:'Favoritar Toque'}).click();
+      assert.equal(await page.locator('.soundboard-row b').first().textContent(),'Toque');
+      await page.getByRole('button',{name:'Fechar efeitos da chamada'}).click();
+      await page.getByRole('button',{name:'Efeitos da chamada',exact:true}).click();
+      assert.equal(await page.getByRole('button',{name:'Favoritar Toque'}).getAttribute('aria-pressed'),'true');
       await page.getByRole('button',{name:'Ouvir prévia de Brilho'}).click();
       assert.equal(await page.evaluate(()=>window.effects.packets.length),0);
       await page.getByRole('button',{name:'Enviar efeito Brilho'}).click();

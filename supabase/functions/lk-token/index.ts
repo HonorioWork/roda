@@ -33,15 +33,33 @@ Deno.serve(async (request: Request) => {
     const { data: { user }, error: authError } = await supabase.auth.getUser();
     if (authError || !user) return json({ error: "Sua sessão expirou. Entre novamente." }, 401);
 
-    let body: { channel_id?: unknown; peer_id?: unknown };
+    let body: { action?: unknown; channel_id?: unknown; peer_id?: unknown; user_id?: unknown };
     try { body = await request.json(); }
     catch { return json({ error: "Envie um pedido válido." }, 400); }
 
+    if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Envie um pedido válido." }, 400);
+    const reconcile = body.action === "reconcile_private_room";
+    if (body.action !== undefined && !reconcile) return json({ error: "Ação inválida." }, 400);
+    const requestedUser = body.user_id;
+    if (reconcile && (typeof body.channel_id !== "string" || !uuid.test(body.channel_id) ||
+        (requestedUser !== undefined && (typeof requestedUser !== "string" || !uuid.test(requestedUser))))) {
+      return json({ error: "Selecione um canal e um membro válidos." }, 400);
+    }
+
+    let serverId: string | undefined;
     let roomName = "";
     let channelRoom = false;
     if (typeof body.channel_id === "string" && uuid.test(body.channel_id)) {
-      const { data: channel, error } = await supabase.from("channels").select("id,kind").eq("id", body.channel_id).single();
+      const { data: channel, error } = await supabase.from("channels").select("id,kind,server_id").eq("id", body.channel_id).single();
       if (error || !channel || channel.kind !== "voice") return json({ error: "Você não tem acesso a este canal de voz." }, 403);
+      if (reconcile) {
+        const { data: admin, error: adminError } = await supabase.rpc("is_admin", { target_server: channel.server_id });
+        if (adminError || admin !== true) return json({ error: "Apenas administradores podem revisar esta sala." }, 403);
+        const { data: state, error: stateError } = await supabase.from("channels").select("is_private").eq("id", channel.id).single();
+        if (stateError) return json({ error: "Não foi possível consultar a privacidade do canal." }, 503);
+        if (!state?.is_private) return json({ error: "O canal não está privado." }, 409);
+        serverId = channel.server_id;
+      }
       roomName = channel.id;
       channelRoom = true;
     } else if (typeof body.peer_id === "string" && uuid.test(body.peer_id) && body.peer_id !== user.id) {
@@ -84,14 +102,67 @@ Deno.serve(async (request: Request) => {
     try { if (new URL(url).protocol !== "wss:") throw new Error(); }
     catch { return json({ error: "O endereço seguro do servidor de voz é inválido." }, 503); }
 
+    if (reconcile && serverId) {
+      const endpoint = new URL(url);
+      endpoint.protocol = "https:";
+      const management = new AccessToken(key, secret, { ttl: "30s" });
+      management.addGrant({ room: roomName, roomAdmin: true });
+      const managementJwt = await management.toJwt();
+      const roomRequest = (method: string, data: Record<string, unknown>) =>
+        fetch(new URL("/twirp/livekit.RoomService/" + method, endpoint), {
+          method: "POST",
+          headers: { Authorization: "Bearer " + managementJwt, "Content-Type": "application/json" },
+          body: JSON.stringify({ room: roomName, ...data }),
+          signal: AbortSignal.timeout(6000),
+        });
+      let identities: string[];
+      if (typeof requestedUser === "string") {
+        identities = [requestedUser];
+      } else {
+        const active = await roomRequest("ListParticipants", {});
+        if (active.status === 404) return json({ removed: 0 });
+        if (!active.ok) return json({ error: "Não foi possível consultar a sala de voz." }, 502);
+        const { participants } = await active.json();
+        identities = (participants || []).map((entry: { identity: string }) => entry.identity);
+      }
+
+      let removed = 0;
+      for (const identity of identities) {
+        if (!uuid.test(identity) || identity === user.id) continue;
+        const [roomState, member, grant] = await Promise.all([
+          supabase.from("channels").select("is_private").eq("id", roomName).single(),
+          supabase.from("members").select("role").eq("server_id", serverId).eq("user_id", identity).maybeSingle(),
+          supabase.from("channel_access_members").select("user_id").eq("channel_id", roomName).eq("user_id", identity).maybeSingle(),
+        ]);
+        if (roomState.error || member.error || grant.error) return json({ error: "Não foi possível conferir o acesso à sala." }, 503);
+        if (!roomState.data?.is_private) break;
+        if (member.data && (member.data.role === "admin" || grant.data)) continue;
+        const strictCutoff = endpoint.hostname.endsWith(".livekit.cloud") || Deno.env.get("LK_CLOUD") === "true";
+        const response = await roomRequest("RemoveParticipant", {
+          identity,
+          ...(strictCutoff ? { revoke_token_ts: Math.floor(Date.now() / 1000) + 2 } : {}),
+        });
+        if (!response.ok && !(response.status === 404 && !strictCutoff)) {
+          return json({ error: "A remoção na sala de voz precisa ser repetida.", removed }, 502);
+        }
+        if (response.ok) removed++;
+      }
+      return json({ removed });
+    }
+
     const { data: profile } = await supabase.from("profiles").select("username").eq("id", user.id).single();
     const token = new AccessToken(key, secret, {
       identity: user.id,
       name: profile?.username || "Participante",
-      ttl: channelRoom ? "10m" : "2h",
+      ttl: channelRoom ? "2m" : "2h",
     });
     token.addGrant({ roomJoin: true, room: roomName, canPublish: true, canSubscribe: true, canPublishData: true });
-    return json({ token: await token.toJwt(), url });
+    const signedToken = await token.toJwt();
+    if (channelRoom) {
+      const { data: current, error } = await supabase.from("channels").select("id,kind").eq("id", roomName).single();
+      if (error || !current || current.kind !== "voice") return json({ error: "Você não tem acesso a este canal de voz." }, 403);
+    }
+    return json({ token: signedToken, url });
   } catch {
     return json({ error: "Não foi possível preparar a chamada. Tente novamente em instantes." }, 500);
   }

@@ -78,12 +78,13 @@ Impacto: restaura assinaturas ao ativar janela. Sem alteração de captura, qual
 | Uploads e prévias | Parcial | Anexos e prévias de imagens existentes. Prévia de links e auditoria de Storage pendentes. |
 | Amizades, perfis e status | Existente | Solicitações, DMs individuais, avatar, bio e presença. Grupos privados ausentes. |
 | Servidores, categorias e organização | Parcial | Categorias personalizáveis e recolhíveis, ordenação e associação testadas localmente. Migração preparada. Ordem manual dentro da categoria pendente. |
-| Canais privados de texto e voz | Implementado e testado localmente | Acesso por membro, busca e anexos no banco. Emissão testada com dependências simuladas. Herança e revogação imediata de sessões pendentes. |
+| Canais privados de texto e voz | Implementado e testado localmente | Acesso por membro, busca e anexos no banco. Emissão testada com dependências simuladas. Revisão ativa implementada para mudanças pela interface, aguardando LiveKit real. Herança, revogação automática fora da interface e limites de links pendentes. |
 | Cargos, convites e moderação | Parcial | Cargos, convites, denúncias e ações administrativas existentes. Paridade de permissões, auditoria de RLS e validação das políticas pendentes. |
 | Aparência e navegação | Implementado e testado localmente | Claro, escuro e AMOLED, Ctrl+K, painéis ajustáveis, menu contextual por toque e superfícies compartilhadas. Revisão específica de perfis e notificações pendente. |
 | Voz, webcam, transmissão, PiP | Implementado em parte, aguardando teste real | Grade, foco, dispositivos, volumes, 480p/720p/1080p, 15 FPS, PiP e push-to-talk no desktop. Validação real requer duas sessões com mídia. |
-| Soundboard | Implementado, aguardando teste real | Efeitos padrão, prévia, volume, silenciamento e limites locais. Sons personalizados e permissões por servidor pendentes. |
+| Soundboard | Implementado, aguardando teste real | Efeitos padrão, favoritos locais por conta, prévia, volume, silenciamento e limites locais. Sons personalizados, permissões e limitação no servidor pendentes. |
 | Notificações, Windows e PWA | Parcial | Central, alertas e silenciamento local por canal ou servidor. Push e validação de segundo plano nos dispositivos pendentes. |
+| Beta web e Windows | Pacote preparado localmente | Atalho Edge com perfil próprio. Provisionamento, duas contas, mídia real e instalador nativo de teste pendentes. |
 | Segurança, infraestrutura e recursos avançados | Pendente | E2EE, contingência externa e itens P2 do prompt mestre pendentes. Produção fora do ambiente de teste. |
 
 ### Registro anterior

@@ -502,7 +502,7 @@ body.compact #msgs .msg { padding-block:3px; }
 .voice-screen #ctl .cb[aria-pressed=true] {background:var(--roda-selected);border-color:color-mix(in srgb,var(--ac) 45%,var(--ln))}
 #call-videos-only { width:auto;min-width:max-content;font-size:12px;padding-inline:10px;white-space:nowrap; }
 #call-push-to-talk { width:auto;min-width:max-content;font-size:12px;padding-inline:10px;white-space:nowrap; }
-.soundboard-row {display:grid;grid-template-columns:1fr auto auto;align-items:center;gap:8px;margin-block:7px}
+.soundboard-row {display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:8px;margin-block:7px}
 .soundboard-volume {display:block;margin-top:10px}
 .soundboard-dialog h3 {margin:14px 0 0;font-size:var(--font-md)}
 #call-soundboard {font-size:20px}
