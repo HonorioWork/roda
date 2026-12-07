@@ -38,9 +38,14 @@ namespace RodaWindows
         private const string RodaUrl = "https://honoriowork.github.io/roda/?app=windows";
         private const string UpdateManifestUrl = "https://honoriowork.github.io/roda/updates/windows.json";
         private const string TrustedDownloadHost = "honoriowork.github.io";
+        private const int RestoreHotKeyId = 1;
+        private const int WmHotKey = 0x0312;
+        private const uint RestoreHotKeyModifiers = 0x4000 | 0x0002 | 0x0004; // No repeat, Ctrl, Shift.
         private readonly WebView2 webView;
         private readonly Label startupStatus;
         private readonly NotifyIcon trayIcon;
+        private readonly ToolStripMenuItem restoreHotKeyMenu;
+        private IntPtr restoreHotKeyWindow;
         private SoundPlayer callRingtone;
         private MemoryStream callRingtoneStream;
         private readonly Timer callRingtoneTimeout;
@@ -51,6 +56,12 @@ namespace RodaWindows
 
         [DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+        [DllImport("user32.dll")]
+        private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
+
+        [DllImport("user32.dll")]
+        private static extern bool UnregisterHotKey(IntPtr window, int id);
 
         public RodaWindow()
         {
@@ -73,6 +84,9 @@ namespace RodaWindows
             trayIcon.DoubleClick += delegate { RestoreWindow(); };
             ContextMenuStrip trayMenu = new ContextMenuStrip();
             trayMenu.Items.Add("Abrir Roda", null, delegate { RestoreWindow(); });
+            restoreHotKeyMenu = new ToolStripMenuItem("Atalho global para abrir (Ctrl+Shift+F9)");
+            restoreHotKeyMenu.Click += delegate { ToggleRestoreHotKey(); };
+            trayMenu.Items.Add(restoreHotKeyMenu);
             trayMenu.Items.Add("Sair do Roda", null, delegate { ExitRoda(); });
             trayIcon.ContextMenuStrip = trayMenu;
             callRingtoneTimeout = new Timer { Interval = 65000 };
@@ -110,6 +124,48 @@ namespace RodaWindows
                 PostWindowState(background ? "RODA_BACKGROUND" : "RODA_FOREGROUND");
             };
             Shown += InitializeRoda;
+        }
+
+        private void ToggleRestoreHotKey()
+        {
+            if (restoreHotKeyWindow != IntPtr.Zero)
+            {
+                ReleaseRestoreHotKey();
+                return;
+            }
+
+            if (IsHandleCreated && RegisterHotKey(Handle, RestoreHotKeyId, RestoreHotKeyModifiers, (uint)Keys.F9))
+            {
+                restoreHotKeyWindow = Handle;
+                restoreHotKeyMenu.Checked = true;
+                return;
+            }
+
+            trayIcon.ShowBalloonTip(4000, "Atalho indisponível", "Ctrl+Shift+F9 pode estar em uso pelo Windows ou por outro aplicativo.", ToolTipIcon.Warning);
+        }
+
+        private void ReleaseRestoreHotKey()
+        {
+            if (restoreHotKeyWindow == IntPtr.Zero) return;
+            UnregisterHotKey(restoreHotKeyWindow, RestoreHotKeyId);
+            restoreHotKeyWindow = IntPtr.Zero;
+            restoreHotKeyMenu.Checked = false;
+        }
+
+        protected override void WndProc(ref Message message)
+        {
+            if (message.Msg == WmHotKey && message.WParam.ToInt32() == RestoreHotKeyId && restoreHotKeyWindow != IntPtr.Zero)
+            {
+                RestoreWindow();
+                return;
+            }
+            base.WndProc(ref message);
+        }
+
+        protected override void OnHandleDestroyed(EventArgs args)
+        {
+            ReleaseRestoreHotKey();
+            base.OnHandleDestroyed(args);
         }
 
         private void FitAndCenterWindow()
@@ -487,6 +543,7 @@ namespace RodaWindows
         {
             if (disposing)
             {
+                ReleaseRestoreHotKey();
                 StopIncomingRingtone();
                 callRingtoneTimeout.Dispose();
                 trayIcon.Visible = false;
