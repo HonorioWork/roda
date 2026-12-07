@@ -13,7 +13,7 @@ const serverId = '44444444-4444-4444-8444-444444444444';
 const env = {SUPABASE_URL:'https://fixture.invalid',SUPABASE_ANON_KEY:'public-fixture',LK_KEY:'fixture',
  LK_SECRET:'fixture',LK_URL:'wss://fixture.livekit.cloud',SUPABASE_SERVICE_ROLE_KEY:'service-fixture'};
 const issued = [], requests = [];
-let handler, visibility = false, admin = false, granted = false, revokeDuringSign = false, providerFailure = false, budgetAllowed = false, connected = false;
+let handler, visibility = false, admin = false, granted = false, revokeDuringSign = false, providerFailure = false, budgetAllowed = false, connected = false, recentRemoval = false, soundAllowed = true;
 const db = table => ({
  select(){return this},
  eq(){return this},
@@ -38,10 +38,14 @@ vm.runInNewContext(stripTypeScriptTypes(source), {
   assert.equal(options.global.headers.Authorization,'Bearer fixture-user');
   return {auth:{getUser:async()=>({data:{user:{id:userId}}})},from:db,
    rpc:async(name,args)=>{
+    if(name==='roda_can_send_sound'){
+     assert.equal(args.target_channel,channelId);
+     return {data:soundAllowed};
+    }
     if(name==='roda_member_can_enter_voice'){
      assert.equal(args.target_channel,channelId);
      assert.equal(args.target_member,otherId);
-     return {data:granted};
+     return admin||recentRemoval?{data:granted}:{error:{code:"42501"}};
     }
     assert.equal(name,'is_admin');
     assert.equal(args.target_server,serverId);
@@ -81,6 +85,11 @@ const action = {action:'reconcile_private_room',channel_id:channelId,user_id:oth
  visibility=true;
  assert.equal((await request(action)).status,403);
  assert.equal(requests.length,0);
+ recentRemoval=true;
+ assert.equal((await request({...action,user_id:undefined})).status,403);
+ assert.equal((await (await request(action)).json()).removed,1);
+ assert.match(requests.pop().path,/\/RemoveParticipant$/);
+ recentRemoval=false;
  admin=true;
  granted=true;
  assert.equal((await request(action)).status,200);
@@ -104,6 +113,9 @@ const action = {action:'reconcile_private_room',channel_id:channelId,user_id:oth
  visibility=false;
  assert.equal((await request(sound)).status,403);
  visibility=true;
+ soundAllowed=false;
+ assert.equal((await request(sound)).status,403);
+ soundAllowed=true;
  assert.equal((await request(sound)).status,429);
  assert.equal(requests.length,initial);
  budgetAllowed=true;

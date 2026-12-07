@@ -49,7 +49,7 @@ const server = http.createServer(async (req, res) => {
     const session=await page.context().newCDPSession(page);await session.send('Performance.enable');
     if(process.argv.includes('--history-perf')){
       const windowed=process.argv.includes('--history-window');
-      if(windowed)await page.addScriptTag({url:'http://127.0.0.1:41732/ferramentas/history-window.js'});
+      if(windowed&&!await page.evaluate(()=>typeof createHistoryWindow==='function'))await page.addScriptTag({url:'http://127.0.0.1:41732/assets/history-window.js'});
       // Experimental only: compare deferral without enabling it in the app.
       if(process.argv.includes('--history-defer'))await page.addStyleTag({content:
         '#msgs > .msg:nth-last-child(n+181):not(:hover):not(:focus-within){flex:none;content-visibility:auto;contain-intrinsic-block-size:auto 44px}'});
@@ -434,7 +434,9 @@ const server = http.createServer(async (req, res) => {
       const latest={...dms[0],id:'00000000-0000-4000-8000-000000000065',content:'Mensagem recebida durante a leitura'};
       const recovered={...latest,id:'00000000-0000-4000-8000-000000000066',content:'Mensagem após reconexão'};
       const concurrent={...recovered,id:numberedId(192),content:'DM durante a recuperação'};
-      const newest=revision===4?[concurrent,...backlog]:revision===3?backlog:revision===2?[recovered,latest]:revision===1||baseline&&polls>1?[latest]:[];
+      const next={...concurrent,id:numberedId(193),content:'**DM na janela compacta**',attachment_path:'fixture/compact.png',
+        attachment_name:'Imagem da janela',attachment_type:'image/png',attachment_size:980};
+      const newest=revision===5?[next,concurrent,...backlog]:revision===4?[concurrent,...backlog]:revision===3?backlog:revision===2?[recovered,latest]:revision===1||baseline&&polls>1?[latest]:[];
       await route.fulfill({json:[...newest,...dms].slice(0,60)});
     });
     if(!baseline)await page.evaluate(()=>{
@@ -509,6 +511,66 @@ const server = http.createServer(async (req, res) => {
       assert.deepEqual(await page.locator('#msgs .msg').evaluateAll(rows=>rows.map(row=>Number(row.id.slice(-12)))),Array.from({length:192},(_,i)=>i+1));
       assert.equal(await page.evaluate(()=>window.dmAnchor.isConnected),true);
       console.log('DM fixture: 125 rows recovered, concurrent insert included; 2 latest GETs + 2 cursor pages in '+Math.round(performance.now()-gapStart)+'ms');
+      await page.getByRole('button',{name:'Usar histórico compacto'}).click();
+      await page.locator('#msgs [data-window-id]').first().waitFor();
+      assert.ok(await page.locator('#msgs .msg').count()<60);
+      await page.locator('#msgs').evaluate(box=>{box.scrollTop=box.scrollHeight/2});
+      await page.waitForFunction(()=>Number(document.querySelector('#msgs [role=listitem]').getAttribute('aria-posinset'))>15);
+      const stable=await page.locator('#msgs').evaluate(box=>{
+        const boundary=box.getBoundingClientRect().top;
+        const row=[...box.querySelectorAll('.msg')].find(node=>node.getBoundingClientRect().bottom>boundary);
+        return [row.id,row.getBoundingClientRect().top-boundary];
+      });
+      await page.route(url=>url.pathname.includes('/storage/v1/object/')&&url.pathname.endsWith('/compact.png'),async route=>route.fulfill({
+        contentType:'image/png',body:await fs.readFile(path.join(root,'icons','icon-192.png'))
+      }));
+      revision=5;
+      await page.evaluate(id=>window.fixtureDM.hooks[0].handler({new:{sender_id:id,recipient_id:me.id}}),peerId);
+      await page.waitForFunction(()=>document.querySelector('#msgs [role=listitem]')?.getAttribute('aria-setsize')==='193');
+      const now=await page.locator('#msgs').evaluate((box,id)=>document.getElementById(id).getBoundingClientRect().top-box.getBoundingClientRect().top,stable[0]);
+      assert.ok(Math.abs(now-stable[1])<5);
+      await page.getByRole('button',{name:'Buscar no histórico da conversa'}).click();
+      await page.getByLabel('Texto da mensagem').fill('arquivada');
+      await page.getByRole('combobox',{name:'Autor',exact:true}).selectOption(peerId);
+      await page.getByLabel('Data da mensagem').fill('2026-12-01');
+      await page.getByRole('button',{name:'Buscar',exact:true}).click();
+      await page.getByRole('button',{name:'Ir à mensagem',exact:true}).click();
+      await page.waitForFunction(()=>document.activeElement.id==='m00000000-0000-4000-8000-000000000000');
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'m00000000-0000-4000-8000-000000000000');
+      await page.getByRole('button',{name:'Voltar à conversa'}).click();
+      await page.waitForFunction(id=>!!document.getElementById(id),stable[0]);
+      const returned=await page.locator('#msgs').evaluate((box,id)=>document.getElementById(id).getBoundingClientRect().top-box.getBoundingClientRect().top,stable[0]);
+      assert.ok(Math.abs(returned-stable[1])<5, 'Expected restored offset '+stable[1]+', got '+returned);
+      const compactRow=page.locator('#msgs [data-window-id] .msg').nth(5);
+      await compactRow.focus();
+      const keyStart=await page.evaluate(()=>document.activeElement.id);
+      await page.keyboard.press('ArrowDown');
+      assert.notEqual(await page.evaluate(()=>document.activeElement.id),keyStart);
+      if(capture)await page.screenshot({path:screenshotPath('roda-dm-compact-history'),animations:'disabled'});
+      await page.locator('#msgs').evaluate(box=>{box.scrollTop=box.scrollHeight});
+      await page.locator('#msgs strong').filter({hasText:'DM na janela compacta'}).waitFor();
+      const attachment=page.getByRole('button',{name:'Imagem da janela'});
+      await attachment.scrollIntoViewIfNeeded();
+      await page.waitForFunction(()=>document.querySelector('#msgs img[alt="Imagem enviada: Imagem da janela"]')?.naturalWidth===192);
+      assert.equal(await attachment.isVisible(),true);
+      await page.locator('#msgs').evaluate(box=>{box.scrollTop=box.scrollHeight/2});
+      await page.waitForFunction(()=>{
+        const first=document.querySelector('#msgs [role=listitem]');
+        return first&&Number(first.getAttribute('aria-posinset'))<160;
+      });
+
+      const selection=await page.locator('#msgs').evaluate(box=>{
+        const row=box.querySelector('[data-window-id] .message-body p');
+        const selection=getSelection(),range=document.createRange();
+        range.selectNodeContents(row);selection.removeAllRanges();selection.addRange(range);
+        box.scrollTop=box.scrollHeight;
+        return selection.toString();
+      });
+      await page.getByRole('button',{name:'Usar histórico compacto'}).waitFor();
+      assert.equal(await page.locator('#msgs .msg').count(),193);
+      assert.equal(await page.evaluate(()=>getSelection().toString()),selection);
+      await page.evaluate(()=>getSelection().removeAllRanges());
+
       await page.evaluate(()=>{
         room.localParticipant.connectionQuality='poor';updateCallQuality();
       });

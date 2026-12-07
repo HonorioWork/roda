@@ -1,17 +1,20 @@
-// Experimental history renderer. The browser benchmark loads it explicitly.
-window.createHistoryWindow = function createHistoryWindow(box, rows, renderRow) {
+// Renders the visible range while keeping stable message IDs and measured row heights.
+window.createHistoryWindow = function createHistoryWindow(box, rows, renderRow, onSelectionBoundary) {
  const top = document.createElement('div');
  const content = document.createElement('div');
  const bottom = document.createElement('div');
  top.setAttribute('aria-hidden','true');
  bottom.setAttribute('aria-hidden','true');
  box.replaceChildren(top,content,bottom);
+ const oldDisplay=box.style.display,oldAnchor=box.style.overflowAnchor,oldTabIndex=box.tabIndex;
+ if(box.tabIndex<0)box.tabIndex=0;
  box.style.display='block';
  box.style.overflowAnchor='none';
+ content.setAttribute('role','list');
 
  const estimate=64, overscan=480;
  const measured=new Map(),mounted=new Map();
- let entries=rows,offsets,indices,scheduled=0,disposed=false;
+ let entries=rows,offsets,indices,scheduled=0,disposed=false,parked=false,parkedScroll=0;
  const rebuild=()=>{
   offsets=new Float64Array(entries.length+1);
   indices=new Map();
@@ -37,15 +40,24 @@ window.createHistoryWindow = function createHistoryWindow(box, rows, renderRow) 
   if(index!==undefined)box.scrollTop=offsets[index]+previous.offset;
  }
  function update(){
-  if(disposed)return;
+  if(disposed||parked)return;
   const selection=getSelection();
-  if(selection?.anchorNode&&box.contains(selection.anchorNode)&&!selection.isCollapsed)return;
+  if(selection?.anchorNode&&box.contains(selection.anchorNode)&&!selection.isCollapsed){
+   const topEdge=Number.parseFloat(top.style.height)||0;
+   const bottomEdge=offsets[entries.length]-(Number.parseFloat(bottom.style.height)||0);
+   if(onSelectionBoundary&&(box.scrollTop<topEdge+80&&topEdge>0||
+        box.scrollTop+box.clientHeight>bottomEdge-80&&bottomEdge<offsets[entries.length]))onSelectionBoundary();
+   return;
+  }
   const start=entries.length?indexAt(Math.max(0,box.scrollTop-overscan)):0;
   const end=entries.length?Math.min(entries.length,indexAt(box.scrollTop+box.clientHeight+overscan)+1):0;
   const visible=entries.slice(start,end);
   const keep=new Set(visible.map(item=>item.id));
   for(const [id,row] of mounted){
-   if(!keep.has(id)){observer.unobserve(row);row.remove();mounted.delete(id)}
+   if(!keep.has(id)){
+    if(row.contains(document.activeElement))box.focus({preventScroll:true});
+    observer.unobserve(row);row.remove();mounted.delete(id);
+   }
   }
   let next=content.firstElementChild;
   for(const item of visible){
@@ -53,11 +65,21 @@ window.createHistoryWindow = function createHistoryWindow(box, rows, renderRow) 
    if(!row){
     row=document.createElement('div');
     row.dataset.windowId=item.id;
+    row.setAttribute('role','listitem');
     row.style.paddingBottom='2px';
     row.append(renderRow(item));
+    row.message=item;
     mounted.set(item.id,row);
     observer.observe(row);
    }
+   if(row.message!==item&&JSON.stringify(row.message)!==JSON.stringify(item)){
+    const focused=row.firstElementChild===document.activeElement;
+    row.replaceChildren(renderRow(item));
+    if(focused)row.firstElementChild.focus({preventScroll:true});
+   }
+   row.message=item;
+   row.setAttribute('aria-posinset',String(indices.get(item.id)+1));
+   row.setAttribute('aria-setsize',String(entries.length));
    if(row===next)next=next.nextElementSibling;
    else content.insertBefore(row,next);
   }
@@ -65,9 +87,10 @@ window.createHistoryWindow = function createHistoryWindow(box, rows, renderRow) 
   bottom.style.height=(offsets[entries.length]-offsets[end])+'px';
  }
  function schedule(){
-  if(!scheduled&&!disposed)scheduled=requestAnimationFrame(()=>{scheduled=0;update()});
+  if(!scheduled&&!disposed&&!parked)scheduled=requestAnimationFrame(()=>{scheduled=0;update()});
  }
  const observer=new ResizeObserver(records=>{
+  if(parked||disposed)return;
   const previous=anchor();
   const last=offsets[entries.length];
   const atEnd=box.scrollTop+box.clientHeight>=last-4;
@@ -80,12 +103,14 @@ window.createHistoryWindow = function createHistoryWindow(box, rows, renderRow) 
   if(!changed)return;
   rebuild();
   update();
+  if(disposed)return;
   if(atEnd)box.scrollTop=box.scrollHeight;
   else restore(previous);
   schedule();
  });
  const keyboard=event=>{
-  if(event.key!=='ArrowDown'&&event.key!=='ArrowUp')return;
+  if(parked||event.key!=='ArrowDown'&&event.key!=='ArrowUp')return;
+  if(event.target===box){event.preventDefault();scrollTo(indexAt(box.scrollTop));return}
   const row=event.target.closest('[data-window-id]');
   if(!row||!box.contains(row)||event.target!==row.firstElementChild||!getSelection().isCollapsed)return;
   const index=indices.get(row.dataset.windowId)+(event.key==='ArrowDown'?1:-1);
@@ -106,12 +131,50 @@ window.createHistoryWindow = function createHistoryWindow(box, rows, renderRow) 
  rebuild();update();
  return {
   scrollTo,
+  suspend(){
+   if(parked)return;
+   parked=true;parkedScroll=box.scrollTop;
+   observer.disconnect();
+   top.remove();content.remove();bottom.remove();
+   box.style.display=oldDisplay;box.style.overflowAnchor=oldAnchor;box.tabIndex=oldTabIndex;
+  },
+  resume(){
+   if(!parked)return;
+   parked=false;
+   box.replaceChildren(top,content,bottom);
+   box.style.display='block';box.style.overflowAnchor='none';box.tabIndex=0;
+   box.scrollTop=parkedScroll;
+   for(const row of mounted.values())observer.observe(row);
+   update();
+  },
+  anchor(){
+   const boundary=box.getBoundingClientRect().top;
+   const row=Array.from(content.children).find(element=>element.getBoundingClientRect().bottom>boundary);
+   if(!row)return anchor();
+   return {id:row.dataset.windowId,offset:boundary-row.getBoundingClientRect().top,visual:true};
+  },
+  restore(position){
+   restore(position);update();
+   const row=mounted.get(position.id);
+   if(position.visual&&row){
+    box.scrollTop+=row.getBoundingClientRect().top-box.getBoundingClientRect().top+position.offset;
+    update();
+   }
+  },
+  reveal(id){
+   const index=indices.get(id);
+   if(index===undefined)return false;
+   scrollTo(index,false);
+   return mounted.has(id);
+  },
+  nodes(){return Array.from(mounted,([id,row])=>[id,row.firstElementChild])},
   replace(items){
    const previous=anchor();
    const atEnd=box.scrollHeight-box.scrollTop-box.clientHeight<4;
    const nextIds=new Set(items.map(item=>item.id));
    for(const id of measured.keys())if(!nextIds.has(id))measured.delete(id);
    entries=items;rebuild();update();
+   if(disposed)return;
    if(atEnd)box.scrollTop=box.scrollHeight;
    else restore(previous);
    update();
@@ -123,6 +186,7 @@ window.createHistoryWindow = function createHistoryWindow(box, rows, renderRow) 
    box.removeEventListener('scroll',schedule);
    box.removeEventListener('keydown',keyboard);
    document.removeEventListener('selectionchange',schedule);
+   box.style.display=oldDisplay;box.style.overflowAnchor=oldAnchor;box.tabIndex=oldTabIndex;
   }
  };
 };

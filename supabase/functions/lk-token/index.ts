@@ -65,7 +65,17 @@ Deno.serve(async (request: Request) => {
       if (error || !channel || channel.kind !== "voice") return json({ error: "Você não tem acesso a este canal de voz." }, 403);
       if (reconcile) {
         const { data: admin, error: adminError } = await supabase.rpc("is_admin", { target_server: channel.server_id });
-        if (adminError || admin !== true) return json({ error: "Apenas administradores podem revisar esta sala." }, 403);
+        if (adminError) return json({ error: "Não foi possível verificar a moderação." }, 503);
+        if (admin !== true) {
+          if (typeof requestedUser !== "string" || requestedUser === user.id) {
+            return json({ error: "Apenas administradores podem revisar toda a sala." }, 403);
+          }
+          const {data: access,error: reviewError} = await supabase.rpc("roda_member_can_enter_voice", {
+            target_channel: channel.id,target_member: requestedUser,
+          });
+          if (reviewError || typeof access !== "boolean") return json({ error: "Você não pode revisar este participante." }, 403);
+          if (access) return json({ removed: 0 });
+        }
         const { data: state, error: stateError } = await supabase.from("channels").select("is_private").eq("id", channel.id).single();
         if (stateError) return json({ error: "Não foi possível consultar a privacidade do canal." }, 503);
         if (!state?.is_private) return json({ error: "O canal não está privado." }, 409);
@@ -126,6 +136,15 @@ Deno.serve(async (request: Request) => {
           signal: AbortSignal.timeout(6000),
         });
       if (sendSound) {
+        async function canSendInChannel() {
+          if (!channelRoom) return true;
+          const {data,error} = await supabase.rpc("roda_can_send_sound",{target_channel:roomName});
+          if (error || typeof data!=="boolean") return null;
+          return data;
+        }
+        const permission=await canSendInChannel();
+        if (permission === null) return json({error:"Permissões de efeitos indisponíveis."},503);
+        if (!permission) return json({error:"Você não pode enviar efeitos neste canal."},403);
         const service = serviceClient();
         if (!service) return json({ error: "Soundboard indisponível." }, 503);
         const { data: budget, error: budgetError } = await service.rpc("roda_take_soundboard_budget", {
@@ -140,10 +159,9 @@ Deno.serve(async (request: Request) => {
         if (participant.identity !== user.id || (participant.state !== "ACTIVE" && participant.state !== 2)) {
           return json({ error: "Entre na chamada para enviar efeitos." }, 403);
         }
-        if (channelRoom) {
-          const {data: current,error} = await supabase.from("channels").select("id,kind").eq("id",roomName).single();
-          if (error || !current || current.kind !== "voice") return json({error:"Você não tem acesso a este canal de voz."},403);
-        }
+        const stillAllowed=await canSendInChannel();
+        if (stillAllowed === null) return json({error:"Permissões de efeitos indisponíveis."},503);
+        if (!stillAllowed) return json({error:"Você não pode enviar efeitos neste canal."},403);
         const result = await roomRequest("SendData", {
           topic: "roda-sound-v2",
           kind: "RELIABLE",
