@@ -381,12 +381,63 @@ function manageRoles(){
   name.focus();
  }
  const create=el('button',{className:'pri',type:'button',textContent:'Criar cargo',onclick:()=>edit(null)});
+ async function move(role,index,offset){
+  if(busy||!current())return;
+  const ordered=roles.slice();
+  const next=index+offset;
+  if(!ordered[next]||ordered[index]?.id!==role.id)return;
+  [ordered[index],ordered[next]]=[ordered[next],ordered[index]];
+  busy=true;
+  try{
+   const {error}=await sb.rpc('roda_reorder_roles',{
+    target_server:server.id,ordered_ids:ordered.map(item=>item.id),expected_ids:roles.map(item=>item.id)
+   });
+   if(!current())return;
+   if(error){status.textContent='Não foi possível alterar a ordem. Reabra o servidor para recarregar os cargos.';return}
+   roles=ordered.map((item,i)=>({...item,position:ordered.length-i}));
+   status.textContent='Ordem dos cargos salva.';
+   render();drawMem();
+   (list.querySelectorAll('.role-manager-row')[next]?.querySelector(offset<0?'.role-up:not([disabled])':'.role-down:not([disabled])')
+    ||list.querySelectorAll('.role-manager-row')[next]?.querySelector('.role-edit'))?.focus();
+  }catch{if(current())status.textContent='Não foi possível alterar a ordem.'}
+  finally{busy=false}
+ }
+ async function showAudit(){
+  if(!current())return;
+  const history=el('dialog',{className:'settings-dialog role-dialog',ariaLabel:'Histórico de cargos'});
+  const results=el('div',{className:'role-list'});
+  const detail=el('p',{role:'status',textContent:'Carregando alterações…'});
+  history.append(el('div',{className:'role-dialog-head'},el('h2',{textContent:'Histórico de cargos'}),
+   el('button',{type:'button',textContent:'×',ariaLabel:'Fechar histórico de cargos',onclick:()=>history.close()})),detail,results);
+  history.addEventListener('close',()=>history.remove(),{once:true});document.body.append(history);history.showModal();
+  try{
+   const {data,error}=await sb.from('audit_log').select('id,actor_id,action,target_type,target_id,changes,created_at')
+    .eq('server_id',server.id).in('target_type',['roles','member_roles']).order('id',{ascending:false}).limit(40);
+   if(!current()||!history.open)return;
+   if(error)throw error;
+   detail.textContent=data.length?'Últimas alterações de cargos.':'Nenhuma alteração registrada.';
+   const actions={insert:'Criou',update:'Alterou',delete:'Removeu'};
+   for(const item of data){
+    const row=item.changes?.depois||item.changes?.antes||{};
+    const actor=mem.find(member=>member.user_id===item.actor_id)?.profiles?.username||'Administrador';
+    const subject=item.target_type==='roles'?(row.name||'cargo'):
+     (mem.find(member=>member.user_id===item.target_id)?.profiles?.username||'membro');
+    const description=item.target_type==='member_roles'?
+     (item.action==='insert'?'Atribuiu um cargo a ':'Removeu um cargo de ')+subject:
+     (actions[item.action]||'Alterou')+' '+subject;
+    results.append(el('p',{className:'role-audit-entry',textContent:actor+' · '+description+' · '+new Date(item.created_at).toLocaleString()}));
+   }
+  }catch{if(history.open)detail.textContent='Não foi possível carregar o histórico.'}
+ }
+
  function render(){
-  list.replaceChildren(...roles.map(role=>el('div',{className:'role-manager-row'},
+  list.replaceChildren(...roles.map((role,index)=>el('div',{className:'role-manager-row'},
    el('i',{style:'background:'+roleColor(role),ariaHidden:'true'}),
    el('b',{className:'truncate',textContent:role.name,title:role.name}),
    el('span',{className:'muted',textContent:memberRoles.filter(item=>item.role_id===role.id).length+' membro(s)'}),
-   el('button',{type:'button',textContent:'Editar',ariaLabel:'Editar '+role.name,onclick:()=>edit(role)}),
+   el('button',{className:'role-up',type:'button',textContent:'↑',ariaLabel:'Subir '+role.name,disabled:index===0,onclick:()=>move(role,index,-1)}),
+   el('button',{className:'role-down',type:'button',textContent:'↓',ariaLabel:'Descer '+role.name,disabled:index===roles.length-1,onclick:()=>move(role,index,1)}),
+   el('button',{className:'role-edit',type:'button',textContent:'Editar',ariaLabel:'Editar '+role.name,onclick:()=>edit(role)}),
    el('button',{className:'dg',type:'button',textContent:'Excluir',ariaLabel:'Excluir '+role.name,onclick:async()=>{
     if(busy||!await confirmAction('Excluir cargo','Remover o cargo “'+role.name+'” dos membros?',{confirmText:'Excluir cargo'})||!current())return;
     const {error}=await sb.from('roles').delete().eq('id',role.id).eq('server_id',server.id);
@@ -418,7 +469,7 @@ function manageRoles(){
   finally{busy=false;save.disabled=false}
  };
  dialog.append(el('div',{className:'role-dialog-head'},el('h2',{textContent:'Cargos de '+server.name}),
-  el('button',{type:'button',textContent:'×',ariaLabel:'Fechar cargos',onclick:()=>dialog.close()})),create,form,status,list);
+  el('button',{type:'button',textContent:'×',ariaLabel:'Fechar cargos',onclick:()=>dialog.close()})),el('div',{className:'role-manager-actions'},create,el('button',{type:'button',textContent:'Histórico de cargos',onclick:showAudit})),form,status,list);
  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
  document.body.append(dialog);dialog.showModal();render();
 }
@@ -428,7 +479,7 @@ function serverSettingsMenu(){
  const d=el('dialog',{id:'server-menu',className:'settings-dialog server-menu-dialog',ariaLabel:'Configurações do servidor'}),close=()=>{d.close();d.remove()},run=fn=>{close();setTimeout(fn,0)};
  const action=(icon,label,fn,danger=false)=>el('button',{className:'server-menu-action'+(danger?' dg':''),ariaLabel:label,onclick:()=>run(fn)},el('span',{className:'server-menu-icon',textContent:icon,ariaHidden:'true'}),el('span',{textContent:label}));
  const actions=[];
- if(isAdm())actions.push(action('✎','Editar nome, foto e visibilidade',()=>serverEditor(srv)),action('◆','Gerenciar cargos',manageRoles));
+ if(isAdm())actions.push(action('✎','Editar nome, foto e visibilidade',()=>serverEditor(srv)),action('◆','Gerenciar cargos',manageRoles),action('↗','Convites temporários',manageTemporaryInvites));
  actions.push(action('✉','Copiar convite',copyInvite),action('↑','Mover servidor para cima',()=>moveServer(srv,-1)),action('↓','Mover servidor para baixo',()=>moveServer(srv,1)));
  if(!isAdm())actions.push(action('↪','Sair do servidor',leaveServer,true));
  d.append(el('div',{className:'server-menu-head'},serverIcon(srv,48),el('div',{className:'truncate'},el('h2',{className:'truncate',textContent:srv.name,title:srv.name}),el('p',{className:'muted',textContent:isAdm()?'Configurações completas do servidor':'Opções deste servidor'})),el('button',{textContent:'×',ariaLabel:'Fechar',onclick:close})),el('div',{className:'server-menu-actions'},...actions),el('button',{className:'server-menu-close',textContent:'Fechar',onclick:close}));
@@ -475,7 +526,7 @@ async function pickSrv(s){stopSocial();viewMode='server';const attempt=++serverA
  try{const recent=[s.id,...JSON.parse(localStorage.getItem('roda-recent-servers')||'[]').filter(id=>id!==s.id)].slice(0,3);localStorage.setItem('roda-recent-servers',JSON.stringify(recent))}catch{}
  showLoading($('#chn'),'channel',6,'Carregando canais');
  const[{channels:channelResult,categories,ready},memberResult,roleResult,memberRoleResult]=await Promise.all([loadChannelStructure(s.id),
-  sb.from('members').select('user_id,role,profiles(username,status,avatar_url,tag_number)').eq('server_id',s.id),sb.from('roles').select('*').eq('server_id',s.id).order('position',{ascending:false}),sb.from('member_roles').select('user_id,role_id').eq('server_id',s.id)]);
+  sb.from('members').select('user_id,role,profiles(username,status,avatar_url,tag_number)').eq('server_id',s.id),sb.from('roles').select('*').eq('server_id',s.id).order('position',{ascending:false}).order('id'),sb.from('member_roles').select('user_id,role_id').eq('server_id',s.id)]);
   if(attempt!==serverAttempt||!me)return;if(channelResult.error||memberResult.error){$('#chn').replaceChildren(ErrorState('Falha ao carregar servidor','Canais ou membros não responderam.',()=>pickSrv(s)));$('#view').replaceChildren(ErrorState('Servidor indisponível','Tente novamente em instantes.',()=>pickSrv(s)));return}chs=channelResult.data||[];mem=memberResult.data||[];roles=roleResult.error?[]:roleResult.data||[];memberRoles=memberRoleResult.error?[]:memberRoleResult.data||[];names=Object.fromEntries(mem.map(x=>[x.user_id,x.profiles?.username]));drawMem();watchCallRoster();
   serverCategories=categories;categoriesReady=ready;drawChs();
   const remembered=userSettings.navigation.lastChannels?.[s.id],target=chs.find(x=>x.id===remembered)||chs.find(x=>x.kind==='text')||chs[0];pickCh(target);refreshCallRoster()}
@@ -676,7 +727,30 @@ function drawChs(){if(viewMode!=='server'){homeSidebar();return}const b=$('#chn'
   ...(isAdm()?[el('button',{className:'row',textContent:'+  Novo canal',onclick:async()=>{const v=await ask('Novo canal',[{label:'Nome do canal',max:40},{label:'Tipo',opts:[['text','Texto'],['voice','Voz']]},...(categoriesReady?[{label:'Categoria',opts:categoryOptions()}]:[])],'Criar');if(!v||!v[0])return;
    const{error}=await sb.from('channels').insert({server_id:srv.id,name:v[0],kind:v[1],...(categoriesReady?{category_id:v[2]||null}:{})});error?toast(error.message):pickSrv(srv)}})]:[]),
    el('div',{style:'flex:1'}),el('div',{className:'me'},ava(prof.username,36),el('div',{className:'me-user'},el('b',{textContent:tagged(prof)}),st),el('button',{title:'Editar perfil',ariaLabel:'Editar perfil',onclick:editProfile},Icon('edit',17)),el('button',{className:'profile-settings',title:'Configurações',ariaLabel:'Configurações',onclick:openSettings},Icon('settings',18)),el('button',{title:'Sair da conta',textContent:'Sair',onclick:()=>sb.auth.signOut()})));renderCallPeople()}
-function drawMem(){const area=$('#mem'),groups=[['ADMINISTRAÇÃO',mem.filter(m=>m.role==='admin'||m.user_id===srv?.owner)],['MEMBROS',mem.filter(m=>m.role!=='admin'&&m.user_id!==srv?.owner)]];area.replaceChildren(el('b',{className:'member-panel-title',textContent:'Membros — '+mem.length}),...groups.flatMap(([title,items])=>items.length?[el('div',{className:'member-role-title',textContent:title+' — '+items.length}),...items.map(m=>{const n=m.profiles?.username||'?',label=m.profiles?tagged(m.profiles):n,assigned=roles.find(r=>r.id===memberRoles.find(item=>item.user_id===m.user_id)?.role_id),role=m.user_id===srv?.owner?'Dono':(assigned?.name||(m.role==='admin'?'Administrador':'Membro')),roleControl=isAdm()&&m.user_id!==srv?.owner?el('select',{className:'member-role-select',title:'Alterar cargo de '+n,ariaLabel:'Alterar cargo de '+n,onchange:event=>setMemberRole(m.user_id,event.target.value,event.target)},el('option',{value:'',textContent:'Sem cargo',selected:!assigned}),...roles.map(r=>el('option',{value:r.id,textContent:r.name,selected:r.id===assigned?.id}))):null;return el('div',{className:'mi'},el('div',{className:'avw'},ava(n,34),el('span',{className:'dot '+effectivePresenceStatus(m.user_id,m.profiles?.status)})),el('span',{className:'member-copy'},el('b',{className:'truncate',textContent:label,title:label}),el('small',{className:'member-role-badge '+(role!=='Membro'?'staff':''),textContent:role,...(assigned?{style:'border-inline-start:3px solid '+roleColor(assigned)}:{})}),...(roleControl?[roleControl]:[])),...(m.user_id!==me.id?[el('button',{className:'report-button',textContent:'⚑',title:'Denunciar '+n,ariaLabel:'Denunciar perfil de '+n,onclick:()=>reportTarget('user',m.user_id,'perfil')})]:[]),...(isAdm()&&m.user_id!==me.id?[el('button',{className:'dg',textContent:'✕',title:'Remover membro',onclick:async()=>{if(await confirmAction('Remover membro','Remover '+n+' de “'+srv.name+'”?',{confirmText:'Remover membro'})){await sb.from('members').delete().eq('server_id',srv.id).eq('user_id',m.user_id);pickSrv(srv)}}})]:[]))})]:[]))}
+async function removeServerMember(userId,name){
+ const server=srv,account=me.id;
+ if(!await confirmAction('Remover membro','Remover '+name+' de “'+server.name+'”?',{confirmText:'Remover membro'}))return;
+ if(me?.id!==account||srv?.id!==server.id)return;
+ const {error}=await sb.from('members').delete().eq('server_id',server.id).eq('user_id',userId).select('user_id').single();
+ if(error){toast('Não foi possível remover o membro.');return}
+ if(me?.id!==account||srv?.id!==server.id)return;
+ const privateVoice=chs.filter(channel=>channel.kind==='voice'&&channel.is_private);
+ await pickSrv(server);
+ let needsReview=false;
+ for(const channel of privateVoice){
+  if(me?.id!==account)break;
+  try{
+   const {data,error}=await sb.functions.invoke('lk-token',{body:{
+    action:'reconcile_private_room',channel_id:channel.id,user_id:userId
+   }});
+   if(error||!Number.isInteger(data?.removed))needsReview=true;
+  }catch{needsReview=true}
+ }
+ if(me?.id===account)toast(needsReview?'Membro removido. Revise os acessos nas salas de voz privadas.':'Membro removido.');
+
+}
+function drawMem(){const area=$('#mem'),groups=[['ADMINISTRAÇÃO',mem.filter(m=>m.role==='admin'||m.user_id===srv?.owner)],['MEMBROS',mem.filter(m=>m.role!=='admin'&&m.user_id!==srv?.owner)]];area.replaceChildren(el('b',{className:'member-panel-title',textContent:'Membros — '+mem.length}),...groups.flatMap(([title,items])=>items.length?[el('div',{className:'member-role-title',textContent:title+' — '+items.length}),...items.map(m=>{const n=m.profiles?.username||'?',label=m.profiles?tagged(m.profiles):n,assigned=roles.find(r=>r.id===memberRoles.find(item=>item.user_id===m.user_id)?.role_id),role=m.user_id===srv?.owner?'Dono':(assigned?.name||(m.role==='admin'?'Administrador':'Membro')),roleControl=isAdm()&&m.user_id!==srv?.owner?el('select',{className:'member-role-select',title:'Alterar cargo de '+n,ariaLabel:'Alterar cargo de '+n,onchange:event=>setMemberRole(m.user_id,event.target.value,event.target)},el('option',{value:'',textContent:'Sem cargo',selected:!assigned}),...roles.map(r=>el('option',{value:r.id,textContent:r.name,selected:r.id===assigned?.id}))):null;return el('div',{className:'mi'},el('div',{className:'avw'},ava(n,34),el('span',{className:'dot '+effectivePresenceStatus(m.user_id,m.profiles?.status)})),el('span',{className:'member-copy'},el('b',{className:'truncate',textContent:label,title:label}),el('small',{className:'member-role-badge '+(role!=='Membro'?'staff':''),textContent:role,...(assigned?{style:'border-inline-start:3px solid '+roleColor(assigned)}:{})}),...(roleControl?[roleControl]:[])),...(m.user_id!==me.id?[el('button',{className:'report-button',textContent:'⚑',title:'Denunciar '+n,ariaLabel:'Denunciar perfil de '+n,onclick:()=>reportTarget('user',m.user_id,'perfil')})]:[]),...(isAdm()&&m.user_id!==me.id&&m.user_id!==srv.owner&&(m.role!=='admin'||srv.owner===me.id)?
+ [el('button',{className:'dg',textContent:'✕',title:'Remover membro',ariaLabel:'Remover '+n,onclick:()=>removeServerMember(m.user_id,n)})]:[]))})]:[]))}
 const shut=()=>{$('#side').classList.remove('open');$('#mem').classList.remove('open');document.body.classList.remove('dw')};
 const dw=id=>{const e=$(id),o=!e.classList.contains('open');shut();e.classList.toggle('open',o);document.body.classList.toggle('dw',o)};
 $('#menu').onclick=()=>dw('#side');$('#mbtn').onclick=()=>dw('#mem');$('#veil').onclick=shut;
@@ -1119,9 +1193,75 @@ async function leaveVoice(){
 }
 function detachMedia(r){for(const p of [r.localParticipant,...r.remoteParticipants.values()])
  for(const publication of p.trackPublications.values())publication.track?.detach().forEach(e=>{releaseRemoteAudioElement(e);e.remove()})}
+function invitationLink(code){
+ return location.protocol==='file:'?code:new URL('?convite='+encodeURIComponent(code),location.href).href;
+}
+function manageTemporaryInvites(){
+ if(!isAdm())return;
+ const server=srv.id,account=me.id;
+ const current=()=>me?.id===account&&srv?.id===server&&dialog.open;
+ const dialog=el('dialog',{className:'settings-dialog role-dialog',ariaLabel:'Convites temporários'});
+ const status=el('p',{role:'status',textContent:'Carregando convites…'});
+ const list=el('div',{className:'role-list'});
+ const select=(ariaLabel,options)=>el('select',{ariaLabel},...options.map(([value,textContent])=>el('option',{value,textContent})));
+ const duration=select('Validade',[[1,'1 hora'],[24,'24 horas'],[168,'7 dias']]);
+ const uses=select('Limite de usos',[[1,'1 uso'],[5,'5 usos'],[25,'25 usos']]);
+ const create=el('button',{type:'submit',className:'pri',textContent:'Gerar convite',disabled:true});
+ const fields='code,used,max_uses,duration_hours,created_at';
+ const form=el('form',{className:'role-edit-form'},el('label',{},'Validade',duration),el('label',{},'Limite',uses),create);
+ function inviteRow(invite){
+  const end=new Date(new Date(invite.created_at).getTime()+invite.duration_hours*3600000);
+  const enabled=end.getTime()>Date.now()&&invite.used<invite.max_uses;
+  const link=el('input',{readOnly:true,value:invitationLink(invite.code),ariaLabel:'Link do convite'});
+  const copy=el('button',{type:'button',textContent:'Copiar',ariaLabel:'Copiar convite temporário',disabled:!enabled,onclick:async()=>{
+   try{await navigator.clipboard.writeText(link.value);status.textContent='Convite copiado.'}
+   catch{link.focus();link.select()}
+  }});
+  const revoke=el('button',{type:'button',className:'dg',textContent:'Revogar',onclick:async()=>{
+   if(!await confirmAction('Revogar convite','Este link deixa de aceitar novos membros.',{confirmText:'Revogar convite'})||!current())return;
+   revoke.disabled=true;
+   try{
+    const {error}=await sb.from('roda_server_invites').delete().eq('server_id',server).eq('code',invite.code).select('code').single();
+    if(error)throw error;
+    row.remove();status.textContent='Convite revogado.';
+   }catch{if(current())status.textContent='Não foi possível revogar este convite.'}
+   finally{revoke.disabled=false}
+  }});
+  const row=el('div',{className:'role-audit-entry'},
+   el('p',{textContent:invite.used+'/'+invite.max_uses+' usados · vence em '+end.toLocaleString()}),
+   ...(enabled?[link,copy]:[]),revoke);
+  return row;
+ }
+ form.onsubmit=async event=>{
+  event.preventDefault();
+  if(!current()||create.disabled)return;
+  create.disabled=true;
+  try{
+   const {data,error}=await sb.from('roda_server_invites').insert({
+    server_id:server,duration_hours:Number(duration.value),max_uses:Number(uses.value)
+   }).select(fields).single();
+   if(!current())return;
+   if(error||!data)throw error;
+   list.prepend(inviteRow(data));status.textContent='Convite gerado.';
+  }catch{if(current())status.textContent='Não foi possível gerar o convite.'}
+  finally{create.disabled=false}
+ };
+ dialog.append(el('div',{className:'role-dialog-head'},el('h2',{textContent:'Convites temporários'}),
+  el('button',{type:'button',textContent:'×',ariaLabel:'Fechar convites',onclick:()=>dialog.close()})),form,status,list);
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();
+ (async()=>{
+  try{
+   const {data,error}=await sb.from('roda_server_invites').select(fields).eq('server_id',server).order('created_at',{ascending:false}).limit(20);
+   if(!current())return;
+   if(error)throw error;
+   list.append(...data.map(inviteRow));
+   status.textContent=data.length?'Convites mais recentes.':'Nenhum convite temporário.';
+   create.disabled=false;
+  }catch{if(current())status.textContent='Os convites temporários precisam estar habilitados no banco deste ambiente.'}
+ })();
+}
 async function copyInvite(){
- const code=srv.invite_code;
- const value=location.protocol==='file:'?code:new URL('?convite='+encodeURIComponent(code),location.href).href;
+ const value=invitationLink(srv.invite_code);
  try{await navigator.clipboard.writeText(value);toast(location.protocol==='file:'?'Código copiado. Seu amigo deve abrir o site e escolher Entrar com convite.':'Link de convite copiado')}
  catch{await ask('Convite',[{label:'Copie e envie este convite',value}], 'Fechar')}
 }

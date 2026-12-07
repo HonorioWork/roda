@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process');
 const { chromium } = require('C:/Users/Honorio/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const root = path.resolve(__dirname, '..');
 const baseline=process.argv.includes('--baseline');
-const baselineAssets=baseline?new Map(['index.html','assets/styles/theme-roda-yellow.css','assets/message-menu.js'].map(file=>[
+const baselineAssets=baseline?new Map(['index.html','assets/styles/theme-roda-yellow.css','assets/styles/theme.css','assets/message-menu.js'].map(file=>[
   file,execFileSync('git',['show',(process.env.RODA_BASE_REF||'c562e3d')+':'+file],{cwd:root})
 ])):null;
 const capture=process.argv.includes('--capture');
@@ -47,6 +47,65 @@ const server = http.createServer(async (req, res) => {
       drawSrvs();drawChs();drawMem();voiceView(ch);document.querySelector('#title').textContent='Conversa';
     });
     const session=await page.context().newCDPSession(page);await session.send('Performance.enable');
+    if(process.argv.includes('--history-perf')){
+      // Experimental only: compare deferral without enabling it in the app.
+      if(process.argv.includes('--history-defer'))await page.addStyleTag({content:
+        '#msgs > .msg:nth-last-child(n+181):not(:hover):not(:focus-within){flex:none;content-visibility:auto;contain-intrinsic-block-size:auto 44px}'});
+
+      for(const count of [1000,5000,10000]){
+        const before=await session.send('Performance.getMetrics');
+        const results=await page.evaluate(async count=>{
+          const box=document.querySelector('#view');
+          const history=document.createElement('div');
+          history.id='msgs';
+          history.style.cssText='height:620px;max-height:620px;flex:none';
+          const all=document.createDocumentFragment();
+          const start=performance.now();
+          for(let i=0;i<count;i++)all.append(msgNode({
+            id:'hist-'+i,user_id:'another-user',content:'Mensagem '+i+(i%5?'':'\nSegunda linha'),created_at:'2026-12-07T17:00:00Z'
+          }));
+          history.append(all);box.replaceChildren(history);
+          const height=history.scrollHeight,mount=performance.now()-start;
+          const frames=[];
+          let last=performance.now();
+          for(let i=0;i<=18;i++){
+            history.scrollTop=(history.scrollHeight-history.clientHeight)*i/18;
+            await new Promise(resolve=>requestAnimationFrame(resolve));
+            const now=performance.now();
+            if(i)frames.push(now-last);
+            last=now;
+          }
+          const target=history.children[120];
+          target.scrollIntoView({block:'center'});
+          target.focus({preventScroll:true});
+          const anchor=target.getBoundingClientRect(),viewport=history.getBoundingClientRect();
+          const selection=getSelection(),range=document.createRange();
+          const selected=target.querySelector('p');
+          range.selectNodeContents(selected);
+          selection.removeAllRanges();selection.addRange(range);
+          const selectedText=selection.toString();
+          selection.removeAllRanges();
+          const style=getComputedStyle(history.children[0]).contentVisibility;
+          const keyboard=document.activeElement===target && anchor.top>=viewport.top && anchor.bottom<=viewport.bottom;
+          const descendants=history.querySelectorAll('*').length;
+          history.remove();
+          return {count,mount,initialHeight:height,frameP95:frames.sort((a,b)=>a-b)[16],descendants,keyboard,selectedText,style};
+        },count);
+        const after=await session.send('Performance.getMetrics');
+        const cpu=metrics=>metrics.metrics.find(item=>item.name==='TaskDuration').value;
+        assert.equal(results.keyboard,true);
+        assert.match(results.selectedText,/Mensagem 120/);
+        const browserSession=await browser.newBrowserCDPSession();
+        const {processInfo}=await browserSession.send('SystemInfo.getProcessInfo');
+        await browserSession.detach();
+        const pids=processInfo.map(process=>process.id).filter(Number.isSafeInteger).join(',');
+        const workingSet=execFileSync('powershell.exe',['-NoProfile','-Command',
+          '(Get-Process -Id '+pids+' -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum'],{encoding:'utf8'}).trim();
+        console.log(JSON.stringify({...results,cpuMs:(cpu(after)-cpu(before))*1000,workingSetSumMiB:Number(workingSet)/1048576}));
+      }
+      assert.deepEqual(errors,[]);
+      return;
+    }
     await page.keyboard.press('Control+k');
     await page.getByRole('combobox',{name:'Buscar destino'}).fill('configuracoes');
     assert.equal(await page.getByRole('option').count(),1);
@@ -442,7 +501,7 @@ const server = http.createServer(async (req, res) => {
       await page.evaluate(()=>{
         const previous=mem[0].role;
         mem[0].role='admin';
-        roles=[{id:'fixture-role',name:'Convidados',color:3461995,position:1}];
+        roles=[{id:'fixture-role',name:'Convidados',color:3461995,position:2},{id:'fixture-role-two',name:'Visitantes',color:3823471,position:1}];
         manageRoles();
         mem[0].role=previous;
       });
@@ -457,7 +516,7 @@ const server = http.createServer(async (req, res) => {
       await page.setViewportSize({width:1440,height:900});
       await page.evaluate(()=>{
         mem[0].role='admin';
-        roles=[{id:'fixture-role',name:'Convidados',color:3461995,position:1}];
+        roles=[{id:'fixture-role',name:'Convidados',color:3461995,position:2},{id:'fixture-role-two',name:'Visitantes',color:3823471,position:1}];
         manageRoles();
       });
       await page.route('**/rest/v1/roles?*',async route=>{
@@ -472,7 +531,69 @@ const server = http.createServer(async (req, res) => {
       await page.getByRole('button',{name:'Salvar cargo'}).click();
       await page.getByRole('button',{name:'Editar Organização'}).waitFor();
       if(capture)await page.screenshot({path:screenshotPath('roda-beta-cargo-editado'),animations:'disabled'});
+      await page.route('**/rest/v1/rpc/roda_reorder_roles',async route=>{
+        assert.deepEqual(route.request().postDataJSON(),{target_server:'fixture-server',
+          expected_ids:['fixture-role','fixture-role-two'],ordered_ids:['fixture-role-two','fixture-role']});
+        await route.fulfill({json:null});
+      });
+      await page.getByRole('button',{name:'Subir Visitantes'}).click();
+      await page.getByText('Ordem dos cargos salva.',{exact:true}).waitFor();
+      assert.equal(await page.locator('.role-manager-row b').first().textContent(),'Visitantes');
+      await page.route('**/rest/v1/audit_log?*',route=>route.fulfill({json:[{
+        id:1,actor_id:'fixture-user',action:'update',target_type:'roles',target_id:'fixture-role-two',
+        changes:{depois:{name:'Visitantes'}},created_at:'2026-12-07T17:00:00Z'
+      }]}));
+      await page.getByRole('button',{name:'Histórico de cargos',exact:true}).click();
+      await page.getByText('Alterou Visitantes',{exact:false}).waitFor();
+      if(capture)await page.screenshot({path:screenshotPath('roda-beta-historico-cargos'),animations:'disabled'});
+      await page.getByRole('button',{name:'Fechar histórico de cargos'}).click();
       await page.getByRole('button',{name:'Fechar cargos'}).click();
+      const mockInvite={code:'11111111-1111-4111-8111-111111111111',used:0,max_uses:1,duration_hours:24,created_at:new Date().toISOString()};
+      await page.route('**/rest/v1/roda_server_invites?*',async route=>{
+        if(route.request().method()==='POST'){
+          assert.deepEqual(route.request().postDataJSON(),{server_id:'fixture-server',duration_hours:24,max_uses:1});
+          return route.fulfill({json:mockInvite});
+        }
+        if(route.request().method()==='DELETE')return route.fulfill({json:{code:mockInvite.code}});
+        await route.fulfill({json:[]});
+      });
+      await page.evaluate(()=>manageTemporaryInvites());
+      await page.getByLabel('Validade',{exact:true}).selectOption('24');
+      await page.getByRole('button',{name:'Gerar convite'}).click();
+      await page.getByText('Convite gerado.',{exact:true}).waitFor();
+      assert.match(await page.getByRole('textbox',{name:'Link do convite'}).inputValue(),/convite=11111111/);
+      if(capture)await page.screenshot({path:screenshotPath('roda-beta-convites'),animations:'disabled'});
+      await page.getByRole('button',{name:'Revogar',exact:true}).click();
+      await page.getByRole('button',{name:'Revogar convite',exact:true}).click();
+      await page.getByText('Convite revogado.',{exact:true}).waitFor();
+      await page.getByRole('button',{name:'Fechar convites'}).click();
+      await page.route('**/rest/v1/members?*',async route=>{
+        assert.equal(route.request().method(),'DELETE');
+        await route.fulfill({json:{user_id:'fixture-removal'}});
+      });
+      await page.evaluate(()=>{
+        window.originalServerPicker=pickSrv;pickSrv=async()=>{};
+        mem.push({user_id:'fixture-removal',profiles:{username:'Conta removida'},role:'member'});
+        chs.push({id:'fixture-revocation',name:'Voz de teste',kind:'voice',is_private:true});
+        drawMem();
+      });
+      await page.route('**/functions/v1/lk-token',async route=>{
+        assert.deepEqual(route.request().postDataJSON(),{
+          action:'reconcile_private_room',channel_id:'fixture-revocation',user_id:'fixture-removal'
+        });
+        await route.fulfill({json:{removed:1}});
+      });
+      await page.getByRole('button',{name:'Remover Conta removida'}).click();
+      await page.getByRole('button',{name:'Remover membro',exact:true}).click();
+      await page.getByText('Membro removido.',{exact:true}).waitFor();
+      await page.unroute('**/functions/v1/lk-token');
+      await page.unroute('**/rest/v1/members?*');
+      await page.evaluate(()=>{
+        pickSrv=window.originalServerPicker;delete window.originalServerPicker;
+        mem=mem.filter(member=>member.user_id!=='fixture-removal');
+        chs=chs.filter(channel=>channel.id!=='fixture-revocation');drawMem();
+      });
+
       const catA='fixture-category-a',catB='fixture-category-b';
       await page.route('**/rest/v1/channels?*',async route=>{
         const params=new URL(route.request().url()).searchParams;

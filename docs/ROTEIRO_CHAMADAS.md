@@ -39,4 +39,16 @@ No computador, escolha a tecla V, B ou T em **Voz e vídeo**. Com o microfone j�
 6. **Canais privados:** A torna privados um canal de texto e um de voz, com uma mensagem e um anexo fictício no texto. Confirme que B não vê, busca nem entra nesses canais sem autorização. Autorize B e confirme leitura, acesso ao anexo e entrada na voz. B permanece conectado enquanto A revoga o acesso. Confirme que B foi removido, que A permanece na sala e que B não consegue obter um novo token nem baixar novamente o anexo pelo RODA. Antes de revogar, confirme que B consegue visualizar e baixar o anexo autenticado. Depois da revogação, reabra a conversa e confira novamente. Teste também tornar privado um canal de voz já ocupado. Em caso de falha, use Revisar acessos na voz. Tokens emitidos em servidores próprios e URLs assinadas anteriores podem funcionar até expirar. Os downloads já salvos permanecem com quem os recebeu.
 7. **Efeitos:** em B, abra **Efeitos da chamada** e ative a escuta. Em A, use **Prévia** para verificar que apenas A ouve. Depois use **Enviar** para B ouvir o efeito. Repita rapidamente para conferir o intervalo de envio. Em B, silencie os efeitos de A sem silenciar o microfone de A.
 
+
+8. **Comunidades:** A organiza os cargos e abre o histórico para conferir a mudança. B não deve ter acesso à ordenação ou ao histórico administrativo. Em **Convites temporários**, A cria um convite de um uso, B entra, e A confirma o contador após a entrada. Use outro convite para validar a revogação antes do uso. Confirme que o convite permanente do servidor continua funcionando. No fim, remova B do servidor enquanto estiver numa sala de voz privada e confira a expulsão da sala. Use Revise os acessos nas salas de voz privadas se o app indicar falha na revisão.
+
+## Checklist da futura candidata à publicação
+
+- [ ] Gerar e verificar a pasta web do Beta com origens exclusivas, aplicar as migrações apenas no Supabase Beta e preparar duas contas fictícias. Manter a aba **Ativar o Beta em ambiente isolado** como procedimento único.
+- [ ] Rodar os oito passos em dois aparelhos e repetir captura e segundo plano nos navegadores e sistemas que a candidata anuncia. Registrar resolução e FPS efetivos, mídia compartilhada com áudio, PiP, perda de rede e encerramento voluntário.
+- [ ] Conferir casos negativos de acesso a voz, busca, anexos, convites e histórico administrativo. Usar o Supabase e LiveKit Beta para confirmar as políticas, o comportamento de cache e a revogação de participantes conectados.
+- [ ] Passar smoke, regressões automatizadas e as rotinas de autorização. Validar atualização e recuperação em cópia separada. Registrar como restaurar a versão anterior da interface e da função e como reverter migrações em ambiente isolado.
+- [ ] Conferir orçamento e cotas, testar HTTPS em Windows e celular e registrar limitações de plataforma. Revisar backup e compatibilidade dos clientes antes de qualquer mudança de dados.
+- [ ] Registrar o commit candidato e obter autorização específica para publicar ou migrar produção.
+
 Anote a versão do RODA, sistema e navegador de cada aparelho, o número do passo e o que cada conta viu ou ouviu. Marque cada passo como **passou**, **falhou** ou **indisponível na plataforma**. Evite incluir senhas, telas privadas ou tokens nas capturas.
