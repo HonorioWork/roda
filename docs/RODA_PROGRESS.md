@@ -20,6 +20,13 @@ Impacto: restaura assinaturas ao ativar janela. Sem alteração de captura, qual
 - Impacto: vídeo ativo em segundo plano pode consumir mais recursos do que o cancelamento forçado. Prioridade: estabilidade. Reversão pelo commit desta etapa, sem banco ou infraestrutura.
 - Teste ferramentas/test-background-media.cjs executa o handler real com objetos de teste: não cancela vídeo, não reassina sala antiga, restaura imagens e permite ciclos repetidos. Não é teste real de chamada.
 
+## Reconstrução da comunidade sobre 64f1720
+
+- Black & Yellow 3.0 reprovado visualmente. Checkpoint local `roda-before-community-reconstruction` em `64f1720`. A candidata cobre comunidade e canais de texto. As outras telas aguardam aprovação antes de receber o padrão.
+- Cabeçalho do servidor separado da rolagem de canais. Barra do canal unificada sobre conversa e membros no desktop. Busca no cabeçalho, conta fixa abaixo das duas faixas de navegação e composição em região própria. Mantidos o histórico compacto, o menu contextual e os controles da chamada ativa.
+- Prévia e comparação em `bin/roda-comunidade-local`. Capturas de 1440 × 900 com dados fictícios iguais para ambas as versões. A imagem anexada do Discord é usada apenas na comparação local. O comando `node ferramentas/empacotar-roda-visual.cjs --comunidade` prepara a prévia.
+- Passaram a regressão de interface no Edge e a prévia sem conexão externa, incluindo busca, rascunho, menu da mensagem, categorias, painéis, troca de servidor e posição do histórico compacto com inserção em tempo real simulada. Validação real de mídia e aprovação visual pendentes. Custo adicional R$ 0.
+
 ## Black & Yellow 3.0 sobre b056f4c
 
 - Trilho de servidores com indicadores de não lidos, canais mais densos e painel de voz com detalhes recolhíveis. Os indicadores acompanham eventos autorizados da sessão ativa e independem do aviso sonoro ou de desktop.

@@ -1,18 +1,41 @@
 const fs=require('node:fs');
 const path=require('node:path');
+const {execFileSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
-const destination=path.join(root,'bin','roda-black-yellow-3-local');
+const community=process.argv.includes('--comunidade');
+const label=community?'RODA — Comunidades':'RODA Black & Yellow 3.0';
+const destination=path.join(root,'bin',community?'roda-comunidade-local':'roda-black-yellow-3-local');
 const web=path.join(destination,'web');
 fs.mkdirSync(web,{recursive:true});
 for(const directory of ['assets','icons'])fs.cpSync(path.join(root,directory),path.join(web,directory),{recursive:true});
 for(const file of ['manifest.webmanifest'])fs.copyFileSync(path.join(root,file),path.join(web,file));
-const index=fs.readFileSync(path.join(root,'index.html'),'utf8')
+function isolateIndex(source){
+ const index=(community?source.replace('<body>','<body data-community-preview>'):source)
  .replace(/<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/[^"]+"><\/script>/g,'')
  .replace(/^if\('serviceWorker' in navigator.*$/m,'')
  .replace(/const CFG=\{URL:"[^"]+",KEY:"[^"]+"\};/,'const CFG={URL:"https://roda-preview.example.invalid",KEY:"somente-previa"};')
  .replace(/<script>\r?\nconst CFG=/, '<script src="fixture.js"></script><script>\nconst CFG=');
-if(!index.includes('src="fixture.js"')||index.includes('.supabase.co')||index.includes('cdn.jsdelivr.net'))throw new Error('A configuração da prévia não ficou isolada.');
-fs.writeFileSync(path.join(web,'index.html'),index);
+ if(!index.includes('src="fixture.js"')||index.includes('.supabase.co')||index.includes('cdn.jsdelivr.net'))throw new Error('A configuração da prévia não ficou isolada.');
+ return index;
+}
+fs.writeFileSync(path.join(web,'index.html'),isolateIndex(fs.readFileSync(path.join(root,'index.html'),'utf8')));
+if(community){
+ const base=execFileSync('git',['show','64f1720:index.html'],{cwd:root,encoding:'utf8'});
+ fs.writeFileSync(path.join(web,'antes.html'),isolateIndex(base));
+ fs.writeFileSync(path.join(destination,'comparacao.html'),`<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Comunidades RODA — comparação</title><style>
+:root{color-scheme:dark;background:#09090b;color:#f5f5f5;font:16px "Segoe UI",system-ui}
+body{max-width:1800px;margin:auto;padding:24px}h1{margin:0}p,figcaption{color:#a1a1aa}
+a{color:#ffd000}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}
+figure{margin:0;min-width:0}figcaption{margin-bottom:8px}img{display:block;width:100%;border:1px solid #303034;border-radius:6px}
+</style><body><h1>Comunidades RODA</h1>
+<p>Os dois estados do RODA foram capturados no Edge a 1440 × 900 com os mesmos dados fictícios. Clique nas imagens para ampliar.</p>
+<p><a href="http://127.0.0.1:41737/">Abrir prévia</a> · <a href="http://127.0.0.1:41737/antes.html">Abrir versão anterior</a> · <a href="LEIA-ME.txt">Iniciar a prévia local</a></p>
+<section><figure><figcaption>Discord · imagem anexada pelo proprietário</figcaption><a href="referencia-discord.png"><img src="referencia-discord.png" alt="Discord, comunidade desktop"></a></figure>
+<figure><figcaption>RODA Black &amp; Yellow 3.0 · 64f1720</figcaption><a href="antes.png"><img src="antes.png" alt="Comunidade RODA anterior"></a></figure>
+<figure><figcaption>RODA · comunidade reconstruída</figcaption><a href="comunidade.png"><img src="comunidade.png" alt="Comunidade RODA reconstruída"></a></figure></section></body></html>`);
+}
 fs.copyFileSync(path.join(__dirname,'roda-visual-fixture.js'),path.join(web,'fixture.js'));
 fs.writeFileSync(path.join(destination,'abrir.cjs'),`const fs=require('node:fs');
 const http=require('node:http');
@@ -29,17 +52,17 @@ module.exports=http.createServer(async (request,response)=>{
     response.writeHead(200,{'Content-Type':mime[path.extname(file).slice(1)]||'application/octet-stream',
       'Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'self'"}).end(body);
   }catch{response.writeHead(404).end();}
-}).listen(41737,'127.0.0.1',()=>console.log('RODA Black & Yellow 3.0: http://127.0.0.1:41737/'));
+}).listen(41737,'127.0.0.1',()=>console.log('${label}: http://127.0.0.1:41737/'));
 `);
 fs.writeFileSync(path.join(destination,'LEIA-ME.txt'),[
- 'RODA BLACK & YELLOW 3.0 — prévia local',
+ label+' — prévia local',
  'Execute node abrir.cjs e abra http://127.0.0.1:41737/ no navegador.',
  'O pacote usa a interface do repositório, com dados exclusivamente fictícios, sem autenticação ou conexão externa.',
- 'Use a barra de demonstração para abrir Comunidade, Amigos, Chamada e Configurações. Fontes de mídia são sintéticas.',
+ community?'A tela inicial apresenta a comunidade reconstruída. Abra /antes.html para ver o Black & Yellow 3.0 com os mesmos dados.':'Use a barra de demonstração para abrir Comunidade, Amigos, Chamada e Configurações. Fontes de mídia são sintéticas.',
  'Abra comparacao.html para ver a galeria, quando incluída no pacote.',
  'A prévia é somente leitura. Para mídias e permissões reais, use o Beta isolado conforme o roteiro do projeto.'
 ].join('\n'));
-if(process.argv.includes('--galeria')){
+if(!community&&process.argv.includes('--galeria')){
  const screenshots=path.join(destination,'capturas'),references=path.join(destination,'referencias');
  fs.mkdirSync(screenshots,{recursive:true});
  fs.cpSync(path.join(root,'docs','referencias','black-yellow'),references,{recursive:true});

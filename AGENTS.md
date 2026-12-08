@@ -2,6 +2,7 @@
 
 - Evolua o RODA como plataforma independente de comunidades, mensagens e chamadas. Priorize áudio, webcam e compartilhamento de tela. Use o Discord como referência funcional e de acabamento, preservando a identidade do RODA e respeitando as licenças.
 - Use [Black & Yellow 3.0](docs/referencias/black-yellow/README.md) como padrão visual do RODA. Reutilize a logo oficial, a paleta, os componentes e os estados em `assets/styles/black-yellow.css`. Preserve os temas claro, escuro, AMOLED e automático, o movimento reduzido, o foco por teclado e as áreas seguras no celular.
+- A reconstrução da comunidade em `assets/styles/community.css` está em revisão visual. Aguarde aprovação do proprietário antes de aplicar essa composição a outras áreas.
 - Valide mudanças de interface com capturas do navegador e dados fictícios. Preserve o ciclo de vida dos elementos de mídia. Exiba indicadores de transmissão apenas quando houver estado correspondente da faixa ou do navegador.
 - Preserve a aplicação web estática, Supabase Auth/Postgres/RLS/Realtime, LiveKit Cloud com a função `lk-token` e Windows via WebView2. Consulte [Arquitetura](docs/ARQUITETURA.md) e [Permissões](docs/PERMISSOES.md).
 - Leia o [progresso e a matriz](docs/RODA_PROGRESS.md) antes de repetir investigações. Consulte o prompt mestre no histórico da tarefa para requisitos detalhados e o [roteiro](docs/ROTEIRO_CHAMADAS.md) para o Beta e a validação de mídia.

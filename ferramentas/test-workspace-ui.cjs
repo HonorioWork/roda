@@ -609,6 +609,13 @@ const server = http.createServer(async (req, res) => {
        };
        return textView(ch);
       });
+      const chat=page.locator('.community-chat');
+      assert.equal(await chat.locator('footer #comp').count(),1);
+      assert.equal(await page.locator('main>header #channel-actions button').count(),1);
+      assert.equal(await chat.locator('#msgs').evaluate(box=>{
+        const rows=[...box.querySelectorAll('.msg')];
+        return rows.slice(1).every((row,index)=>row.getBoundingClientRect().top>=rows[index].getBoundingClientRect().bottom);
+      }),true,'Channel message rows overlap');
       for(let pageNo=0;pageNo<3;pageNo++){
         await page.getByRole('button',{name:'Carregar mensagens anteriores'}).click();
         await page.waitForFunction(total=>document.querySelectorAll('#msgs .msg').length===total,120+pageNo*60);
