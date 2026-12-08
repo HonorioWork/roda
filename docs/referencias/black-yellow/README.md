@@ -1,4 +1,4 @@
-# RODA Black & Yellow 2.0
+# RODA Black & Yellow 3.0
 
 As imagens entregues pelo proprietário são referências de composição do RODA. Elas ficam nesta pasta para orientar novas mudanças. Os nomes, imagens de pessoas, mensagens, contagens, conquistas e demais dados dos exemplos são ilustrativos.
 
@@ -13,4 +13,4 @@ O amarelo `#FFD000` marca seleção e ações principais. A interface escura usa
 
 O cabeçalho da comunidade usa o ícone disponível e uma superfície gráfica discreta. Capas fotográficas dependem de dados próprios e da funcionalidade de banner do servidor. O compartilhamento mostra dimensões efetivamente exibidas. Os FPS na barra de controles são os solicitados para a próxima captura. XP, reações persistentes, grupos privados e demais recursos pendentes permanecem no [backlog](../../RODA_PROGRESS.md).
 
-Gere as capturas com `node ferramentas/test-workspace-ui.cjs --capture` e `RODA_CAPTURE_LABEL=by2`. Para as versões anteriores, use `--baseline --capture` com `RODA_BASE_REF=9eca926` e `RODA_CAPTURE_LABEL=anterior`, e depois com `RODA_BASE_REF=f63ea08` e `RODA_CAPTURE_LABEL=by1`. A geração do pacote com `node ferramentas/empacotar-roda-visual.cjs --galeria` incorpora as três séries e as referências. O modo de captura usa dados fictícios e faixas sintéticas. O [roteiro real](../../ROTEIRO_CHAMADAS.md) continua necessário.
+Gere as capturas com `node ferramentas/test-workspace-ui.cjs --capture` e `RODA_CAPTURE_LABEL=by3`. Para a base, use `--baseline --capture` com `RODA_BASE_REF=b056f4c` e `RODA_CAPTURE_LABEL=by2`. Rode `node ferramentas/empacotar-roda-visual.cjs --galeria` para montar as duas séries, as imagens conceituais e os links para as referências oficiais do Discord. O modo de captura usa dados fictícios e faixas sintéticas. O [roteiro real](../../ROTEIRO_CHAMADAS.md) continua necessário.

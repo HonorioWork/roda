@@ -357,6 +357,12 @@ const server = http.createServer(async (req, res) => {
         const controls=await page.locator('#ctl').boundingBox();
         assert.ok(focused.width>thumbnail.width*2&&focused.height>thumbnail.height*2,'focus reserves a dominant stage');
         assert.ok(focused.y+focused.height<=controls.y+2,'call controls do not overlay the stage');
+        const mounted=await page.locator('#tiles video').count();
+        const filmstrip=page.getByRole('button',{name:'Ocultar miniaturas',exact:true});
+        await filmstrip.click();
+        assert.equal(await page.locator('#tiles>.tile:visible').count(),1);
+        assert.equal(await page.locator('#tiles video').count(),mounted);
+        await page.getByRole('button',{name:'Mostrar miniaturas',exact:true}).click();
       }
       await page.screenshot({path:screenshotPath('roda-call-focus'),animations:'disabled'});
       await page.evaluate(()=>focusCallTile(document.querySelector('.screen-share-tile'),false));
@@ -680,9 +686,9 @@ const server = http.createServer(async (req, res) => {
           ['caio-fixture','Consigo conferir hoje. Vou testar a navegação e a troca de janelas.'],
           ['lia-fixture','A versão de teste já tem o novo visual. Segue a marca que usamos nas capas.'],
           ['lia-fixture','Quando terminarmos, revisamos os atalhos na sala de voz.'],
-          ['caio-fixture','Combinado. Vou chegar às 18h.']
+          ['caio-fixture','Combinado, @Nina#0018. A anotação ficou em https://exemplo.invalid/roteiro']
         ];
-        box.replaceChildren(...lines.map(([user_id,content],index)=>msgNode({id:'visual-line-'+index,user_id,content,created_at:'2026-12-01T19:0'+index+':00Z'})));
+        box.replaceChildren(...lines.map(([user_id,content],index)=>msgNode({id:'visual-line-'+index,user_id,content,created_at:'2026-12-'+(index===5?'02':'01')+'T19:0'+index+':00Z'})));
         const preview=el('img',{src:'icons/roda-logo-yellow.png',alt:'Marca oficial do RODA',width:94,height:94,style:'border-radius:12px;margin-top:8px'});
         box.querySelector('#mvisual-line-3 .message-body').append(preview);
         if(typeof groupMessageList==='function')groupMessageList(box);
@@ -694,7 +700,22 @@ const server = http.createServer(async (req, res) => {
         };
       });
       await page.locator('#mvisual-line-3 img').evaluate(image=>image.decode());
-      if(!baseline)assert.equal(await page.locator('#msgs .message-followup').count(),2);
+      if(!baseline){
+        assert.equal(await page.locator('#msgs .message-followup').count(),2);
+        assert.equal(await page.locator('#msgs [data-day-label]').count(),2);
+        assert.equal(await page.locator('#msgs .message-mention').textContent(),'@Nina#0018');
+        assert.equal(await page.locator('#msgs .message-link-preview').getAttribute('href'),'https://exemplo.invalid/roteiro');
+        await page.evaluate(async()=>{
+          const original=userSettings.notifications.desktop;
+          userSettings.notifications.desktop=false;
+          chs.push({id:'fixture-unread',server_id:srv.id,name:'projetos',kind:'text'});
+          drawChs();await notifyChannelMessage({id:'fixture-unread-message',channel_id:'fixture-unread',user_id:'nina-fixture'});
+          userSettings.notifications.desktop=original;
+        });
+        assert.equal(await page.locator('#srvs .sv.has-unread').count(),1);
+        assert.equal(await page.locator('#chn [data-channel-id="fixture-unread"]').getAttribute('aria-description'),'Mensagens não lidas');
+        await page.evaluate(()=>{unreadChannels.delete('fixture-unread');chs=chs.filter(channel=>channel.id!=='fixture-unread');drawSrvs();drawChs()});
+      }
       await page.screenshot({path:screenshotPath('roda-chat'),animations:'disabled'});
       await page.evaluate(()=>window.restoreVisualChat());
     }
@@ -1219,6 +1240,10 @@ const server = http.createServer(async (req, res) => {
       });
       await page.getByRole('button',{name:'Efeitos da chamada',exact:true}).click();
       await page.getByRole('button',{name:'Favoritar Toque'}).click();
+      const favoritesOnly=page.getByRole('button',{name:'Só favoritos',exact:true});
+      await favoritesOnly.click();
+      assert.equal(await page.locator('.soundboard-row').count(),1);
+      await favoritesOnly.click();
       assert.equal(await page.locator('.soundboard-row b').first().textContent(),'Toque');
       await page.getByRole('button',{name:'Fechar efeitos da chamada'}).click();
       await page.getByRole('button',{name:'Efeitos da chamada',exact:true}).click();

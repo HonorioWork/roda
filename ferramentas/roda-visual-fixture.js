@@ -12,6 +12,7 @@
   ['lia','**Bem-vindo à Comunidade RODA.**\nEste canal é para conversas, ideias e novidades dos projetos.'],
   ['caio','Deixei o roteiro da próxima sessão em #projetos. Alguém quer revisar comigo?'],
   ['nina','Posso revisar hoje. Primeiro vou conferir a organização no celular.'],
+  ['nina','@Caio#0012, o roteiro está em https://exemplo.invalid/roteiro'],
   ['rui','Vou passar na Sala principal mais tarde. Podemos testar os controles de vídeo juntos.'],
   ['lia','Combinado. Quem estiver por aqui pode compartilhar a tela na sala.']
  ];

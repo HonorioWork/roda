@@ -101,8 +101,15 @@ const callSoundboard=(()=>{
   }catch{/* Use the default order when storage is unavailable. */}
   const soundList=el('div',{className:'soundboard-list'});
   const rows=new Map();
-  const reorder=()=>soundList.append(...[...rows.keys()]
-   .sort((a,b)=>Number(favorites.has(b))-Number(favorites.has(a))).map(id=>rows.get(id)));
+  const emptyFavorites=el('p',{className:'muted',textContent:'Marque uma estrela para salvar um efeito nos favoritos.'});
+  const filter=el('button',{type:'button',textContent:'Só favoritos',ariaPressed:'false'});
+  let onlyFavorites=false;
+  const reorder=()=>{
+   const visible=[...rows.keys()].filter(id=>!onlyFavorites||favorites.has(id))
+    .sort((a,b)=>Number(favorites.has(b))-Number(favorites.has(a)));
+   soundList.replaceChildren(...(visible.length?visible.map(id=>rows.get(id)):[emptyFavorites]));
+  };
+  filter.onclick=()=>{onlyFavorites=!onlyFavorites;filter.setAttribute('aria-pressed',String(onlyFavorites));reorder()};
   function addSound(id,sound){
    const favorite=el('button',{type:'button',ariaLabel:'Favoritar '+sound.label});
    function showFavorite(){
@@ -115,7 +122,7 @@ const callSoundboard=(()=>{
     try{
      localStorage.setItem(favoritesKey,JSON.stringify([...favorites].slice(-64)));
     }catch{status.textContent='O navegador não salvou os favoritos para a próxima sessão.'}
-    showFavorite();reorder();favorite.focus();
+    showFavorite();reorder();(favorite.isConnected?favorite:filter).focus();
    };
    rows.set(id,el('div',{className:'soundboard-row'},el('div',{className:'soundboard-card-head'},Icon('volume',16),el('b',{textContent:sound.label}),favorite),
    el('div',{className:'soundboard-card-actions'},
@@ -169,7 +176,7 @@ const callSoundboard=(()=>{
   });
   dialog.append(el('div',{className:'quick-heading'},el('strong',{textContent:'Efeitos da chamada'}),
    el('button',{textContent:'×',ariaLabel:'Fechar efeitos da chamada',onclick:()=>dialog.close()})),
-   el('div',{className:'soundboard-settings'},listen,el('label',{className:'soundboard-volume'},document.createTextNode('Volume'),volume)),soundList,
+   el('div',{className:'soundboard-settings'},listen,filter,el('label',{className:'soundboard-volume'},document.createTextNode('Volume'),volume)),soundList,
    ...(muteList.length?[el('details',{className:'soundboard-muting'},el('summary',{textContent:'Silenciar participantes'}),...muteList)]:[]),status);
   dialog.addEventListener('close',()=>{state.dialog=null;dialog.remove()},{once:true});
   document.body.append(dialog);dialog.showModal();renderListen();
