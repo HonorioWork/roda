@@ -117,7 +117,8 @@ const callSoundboard=(()=>{
     }catch{status.textContent='O navegador não salvou os favoritos para a próxima sessão.'}
     showFavorite();reorder();favorite.focus();
    };
-   rows.set(id,el('div',{className:'soundboard-row'},el('b',{textContent:sound.label}),favorite,
+   rows.set(id,el('div',{className:'soundboard-row'},el('div',{className:'soundboard-card-head'},Icon('volume',16),el('b',{textContent:sound.label}),favorite),
+   el('div',{className:'soundboard-card-actions'},
    el('button',{textContent:'Prévia',ariaLabel:'Ouvir prévia de '+sound.label,onclick:async()=>{
     const now=performance.now();
     if(now-(state.lastPreview??-Infinity)<350)return;
@@ -148,7 +149,7 @@ const callSoundboard=(()=>{
      if(error||data?.sent!==true)throw new Error('Envio recusado');
      if(isActive(active)){if(sounds.has(id))play(state,id);else playClip(state,data.pcm);status.textContent='Efeito enviado à chamada.'}
     }catch{status.textContent='Não foi possível enviar este efeito.'}
-   }})));
+   }}))));
   }
   for(const [id,sound] of sounds)addSound(id,sound);
   reorder();
@@ -168,8 +169,8 @@ const callSoundboard=(()=>{
   });
   dialog.append(el('div',{className:'quick-heading'},el('strong',{textContent:'Efeitos da chamada'}),
    el('button',{textContent:'×',ariaLabel:'Fechar efeitos da chamada',onclick:()=>dialog.close()})),
-   listen,el('label',{className:'soundboard-volume'},document.createTextNode('Volume dos efeitos'),volume),soundList,
-   ...(muteList.length?[el('h3',{textContent:'Silenciar efeitos de'}),...muteList]:[]),status);
+   el('div',{className:'soundboard-settings'},listen,el('label',{className:'soundboard-volume'},document.createTextNode('Volume'),volume)),soundList,
+   ...(muteList.length?[el('details',{className:'soundboard-muting'},el('summary',{textContent:'Silenciar participantes'}),...muteList)]:[]),status);
   dialog.addEventListener('close',()=>{state.dialog=null;dialog.remove()},{once:true});
   document.body.append(dialog);dialog.showModal();renderListen();
  }

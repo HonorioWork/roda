@@ -9,12 +9,12 @@ const baseline=process.argv.includes('--baseline');
 const baselineAssets=baseline?readBaselineAssets():null;
 function readBaselineAssets(){
   const ref=process.env.RODA_BASE_REF||'c562e3d';
-  const files=['index.html','assets/styles/theme-roda-yellow.css','assets/styles/theme.css','assets/message-menu.js','assets/history-window.js'];
+  const files=['index.html','assets/styles/theme-roda-yellow.css','assets/styles/theme.css','assets/styles/black-yellow.css','assets/message-menu.js','assets/history-window.js','assets/call-soundboard.js','icons/ui-symbols.svg'];
   const found=execFileSync('git',['ls-tree','-r','--name-only',ref,'--',...files],{cwd:root,encoding:'utf8'}).trim().split(/\r?\n/);
   return new Map(found.filter(Boolean).map(file=>[file,execFileSync('git',['show',ref+':'+file],{cwd:root})]));
 }
 const capture=process.argv.includes('--capture');
-const screenshotPath=name=>path.join(root,'bin',name+(baseline?'-before':'-after')+'.png');
+const screenshotPath=name=>path.join(root,'bin',name+'-'+(process.env.RODA_CAPTURE_LABEL||(baseline?'before':'after'))+'.png');
 // Local fixture only: no authenticated session and no production API traffic.
 const server = http.createServer(async (req, res) => {
   try {
@@ -350,6 +350,24 @@ const server = http.createServer(async (req, res) => {
       });
       await page.waitForFunction(()=>[...document.querySelectorAll('#tiles video')].filter(video=>video.readyState>=2).length>=5);
       await page.screenshot({path:screenshotPath('roda-call'),animations:'disabled'});
+      await page.evaluate(()=>focusCallTile(document.querySelector('.screen-share-tile'),true));
+      if(!baseline){
+        const focused=await page.locator('#tiles>.big').boundingBox();
+        const thumbnail=await page.locator('#tiles>.tile:not(.big)').first().boundingBox();
+        const controls=await page.locator('#ctl').boundingBox();
+        assert.ok(focused.width>thumbnail.width*2&&focused.height>thumbnail.height*2,'focus reserves a dominant stage');
+        assert.ok(focused.y+focused.height<=controls.y+2,'call controls do not overlay the stage');
+      }
+      await page.screenshot({path:screenshotPath('roda-call-focus'),animations:'disabled'});
+      await page.evaluate(()=>focusCallTile(document.querySelector('.screen-share-tile'),false));
+      await page.evaluate(()=>{
+        window.visualSoundboardState={state:room.state,server:voiceServer};
+        room.state='connected';voiceServer=null;callSoundboard.open(room);
+      });
+      await page.screenshot({path:screenshotPath('roda-soundboard-grid'),animations:'disabled'});
+      await page.evaluate(()=>{
+        callSoundboard.close(room);room.state=window.visualSoundboardState.state;voiceServer=window.visualSoundboardState.server;
+      });
       await page.setViewportSize({width:390,height:844});
       if(!baseline){
         const screen=await page.locator('.screen-share-tile').boundingBox();
@@ -357,12 +375,15 @@ const server = http.createServer(async (req, res) => {
         assert.ok(screen.y+screen.height<=camera.y,'mobile reserves space above webcams for the active screen share');
         const fps=page.getByRole('combobox',{name:'Quadros por segundo da transmissão'});
         const resolution=page.getByRole('combobox',{name:'Resolução do compartilhamento'});
+        const more=page.locator('.call-options summary');
+        await more.click();
         await resolution.selectOption('480');
         assert.equal(await fps.locator('option[value="60"]').isDisabled(),true);
         await fps.selectOption('15');assert.equal(await fps.inputValue(),'15');
         await resolution.selectOption('1080');
         assert.equal(await fps.locator('option[value="60"]').isDisabled(),false);
         await fps.selectOption('30');
+        await more.click();
       }
       await page.screenshot({path:screenshotPath('roda-call-mobile'),animations:'disabled'});
       await page.setViewportSize({width:1440,height:900});
@@ -643,7 +664,40 @@ const server = http.createServer(async (req, res) => {
     await page.evaluate(()=>{userSettings.appearance.theme='amoled';applySettings()});
     assert.equal(await page.locator('body').evaluate(body=>getComputedStyle(body).backgroundColor),'rgb(0, 0, 0)');
     await page.screenshot({path:path.join(root,'bin/workspace-amoled-history.png')});
-    if(capture)await page.screenshot({path:screenshotPath('roda-chat')});
+    if(capture){
+      await page.evaluate(()=>{
+        const box=document.querySelector('#msgs'),saved={rows:[...box.children],scroll:box.scrollTop,mem,roles,memberRoles};
+        const fixture=[{id:'nina-fixture',username:'Nina',tag_number:18,status:'online'},
+          {id:'caio-fixture',username:'Caio',tag_number:21,status:'away'},
+          {id:'lia-fixture',username:'Lia',tag_number:23,status:'online'}];
+        fixture.forEach(profile=>{names[profile.id]=profile.username});
+        mem=[...mem,...fixture.map(profile=>({user_id:profile.id,role:'member',profiles:profile}))];
+        roles=[...roles,{id:'visual-design',name:'Design',position:9,color:'#ffd000'}];
+        memberRoles=[...memberRoles,{user_id:'nina-fixture',role_id:'visual-design'}];
+        const lines=[
+          ['nina-fixture','**Revisão da comunidade**\nAlguém consegue conferir os painéis no celular?'],
+          ['nina-fixture','Deixei a lista de pontos em **#geral**.'],
+          ['caio-fixture','Consigo conferir hoje. Vou testar a navegação e a troca de janelas.'],
+          ['lia-fixture','A versão de teste já tem o novo visual. Segue a marca que usamos nas capas.'],
+          ['lia-fixture','Quando terminarmos, revisamos os atalhos na sala de voz.'],
+          ['caio-fixture','Combinado. Vou chegar às 18h.']
+        ];
+        box.replaceChildren(...lines.map(([user_id,content],index)=>msgNode({id:'visual-line-'+index,user_id,content,created_at:'2026-12-01T19:0'+index+':00Z'})));
+        const preview=el('img',{src:'icons/roda-logo-yellow.png',alt:'Marca oficial do RODA',width:94,height:94,style:'border-radius:12px;margin-top:8px'});
+        box.querySelector('#mvisual-line-3 .message-body').append(preview);
+        if(typeof groupMessageList==='function')groupMessageList(box);
+        userSettings.appearance.theme='dark';applySettings();drawMem();box.scrollTop=0;document.activeElement.blur();
+        window.restoreVisualChat=()=>{
+          box.replaceChildren(...saved.rows);box.scrollTop=saved.scroll;
+          ({mem,roles,memberRoles}=saved);
+          userSettings.appearance.theme='amoled';applySettings();drawMem();
+        };
+      });
+      await page.locator('#mvisual-line-3 img').evaluate(image=>image.decode());
+      if(!baseline)assert.equal(await page.locator('#msgs .message-followup').count(),2);
+      await page.screenshot({path:screenshotPath('roda-chat'),animations:'disabled'});
+      await page.evaluate(()=>window.restoreVisualChat());
+    }
     if(!baseline){
       await page.getByRole('button',{name:'Central de notificações'}).click();
       const muteChannel=page.getByRole('button',{name:'Silenciar canal',exact:true});
@@ -1181,6 +1235,7 @@ const server = http.createServer(async (req, res) => {
         dispatch('fixture-guest-1','toque',true);dispatch('fixture-guest-1','não existe');dispatch('fixture-guest-1','toque');dispatch('fixture-guest-1','toque');
         return window.effects.tone-before;
       }),2);
+      await page.locator('.soundboard-muting summary').click();
       await page.getByRole('checkbox',{name:'Convidado 2',exact:true}).check();
       assert.equal(await page.getByRole('checkbox',{name:'Convidado 2',exact:true}).isChecked(),true);
       assert.equal(await page.evaluate(()=>{

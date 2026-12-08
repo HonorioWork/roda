@@ -75,7 +75,7 @@
    paint();
    const track={attach(){const video=document.createElement('video');video.srcObject=stream;video.autoplay=true;setTimeout(paint,120);return video},detach(){return []}};
    publisher.videoTrackPublications.set('screen',{track,trackSid:'screen',source:'screen_share'});publisher.isScreenShareEnabled=true;
-   room={localParticipant:people[0],remoteParticipants:new Map(people.slice(1).map(person=>[person.identity,person])),canPlaybackAudio:false};
+   room={state:'connected',localParticipant:people[0],remoteParticipants:new Map(people.slice(1).map(person=>[person.identity,person])),canPlaybackAudio:false};
    const stop=()=>{stream.getTracks().forEach(media=>media.stop());room=null;voiceChannel=null;voiceStage=null;updateVoiceDock();community()};
    voiceStage.querySelector('#ctl').append(el('button',{className:'cb dg',textContent:'Sair da prévia',onclick:stop},Icon('phone-off',18)));
    drawSrvs();drawChs();drawMem();draw();

@@ -20,6 +20,17 @@ Impacto: restaura assinaturas ao ativar janela. Sem alteração de captura, qual
 - Impacto: vídeo ativo em segundo plano pode consumir mais recursos do que o cancelamento forçado. Prioridade: estabilidade. Reversão pelo commit desta etapa, sem banco ou infraestrutura.
 - Teste ferramentas/test-background-media.cjs executa o handler real com objetos de teste: não cancela vídeo, não reassina sala antiga, restaura imagens e permite ciclos repetidos. Não é teste real de chamada.
 
+## Black & Yellow 2.0 sobre f63ea08
+
+- Trilho de servidores e cabeçalho mais compactos, superfícies diferenciadas e suporte visual a capa HTTPS quando o servidor fornecer essa informação. A cobertura de temas inclui escuro, claro e AMOLED.
+- Mensagens integrais agrupam o mesmo autor em sequência de até cinco minutos, preservando horários, ações individuais e o contexto da resposta. O histórico compacto mantém cabeçalhos individuais para preservar as âncoras de leitura. A paginação integral usa o corpo da mensagem como âncora quando seu cabeçalho muda.
+- No foco desktop, a faixa selecionada ocupa o palco principal com miniaturas ao lado. O palco tem altura calculada pelo espaço disponível e a barra fica abaixo. Resolução e FPS solicitados mudaram para Opções da chamada. No celular, o vídeo em destaque e os controles principais ficam à frente da navegação secundária. As faixas e permissões de mídia foram preservadas.
+- DMs mostram perfil e presença da conversa no painel lateral existente. Perfis de autores, membros e amigos abrem cartão contextual no desktop, com expansão para o perfil completo. O soundboard tem grade de efeitos e silenciamento em seção recolhível. Os limites e a autorização do servidor foram preservados.
+- A galeria compara `9eca926`, `f63ea08` e a candidata 2.0 com as quatro referências originais, em 12 superfícies. As três versões usam os mesmos dados fictícios nas cenas comparadas. [Padrão visual e comando de geração](referencias/black-yellow/README.md).
+- Passaram a suíte de interface no Edge, o smoke de login, oito verificações no Node e a prévia offline. Foram verificados foco sem sobreposição da barra, grade mobile, seleção de captura, paginação, janela de mensagens, ações do soundboard e consolidação de DMs. O ZIP local inclui 36 capturas e as quatro referências.
+- Três pares intercalados no Edge, base `f63ea08` → 2.0. Medianas de inicialização 188,5 → 214,3 ms, CPU na série de ajustes 69,2 → 73,1 ms, heap após coleta 3,191 → 3,194 MiB, memória residente somada 587,9 → 588,0 MiB e P95 dos intervalos de quadro 16,8 → 16,8 ms. A inicialização inclui rede. Os processos podem compartilhar páginas de memória. A medição não inclui mídia real.
+- Permanecem pendentes a aprovação visual do proprietário, a validação em aparelhos físicos e o roteiro de mídia real. Imagens de exemplo, banners ausentes nos dados, recursos sociais pendentes e FPS efetivos dependem de dados ou funcionalidade adicional. Custo adicional de R$ 0.
+
 ## Redesign Black & Yellow sobre 9eca926
 
 - Novo padrão visual em `assets/styles/black-yellow.css`, com logo oficial, temas escuro, claro e AMOLED, trilho de servidores, cabeçalho da comunidade, chat, anexos, menu de emojis, membros por cargo, perfis, amigos, DMs, configurações e navegação móvel. As amostras de tema alteram a preferência real ao salvar. O painel de voz ocupa um espaço próprio abaixo da lista de canais no desktop e acompanha a área principal em telas pequenas.

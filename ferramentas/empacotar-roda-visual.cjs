@@ -1,7 +1,7 @@
 const fs=require('node:fs');
 const path=require('node:path');
 const root=path.resolve(__dirname,'..');
-const destination=path.join(root,'bin','roda-black-yellow-local');
+const destination=path.join(root,'bin','roda-black-yellow-2-local');
 const web=path.join(destination,'web');
 fs.mkdirSync(web,{recursive:true});
 for(const directory of ['assets','icons'])fs.cpSync(path.join(root,directory),path.join(web,directory),{recursive:true});
@@ -29,13 +29,41 @@ module.exports=http.createServer(async (request,response)=>{
     response.writeHead(200,{'Content-Type':mime[path.extname(file).slice(1)]||'application/octet-stream',
       'Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'self'"}).end(body);
   }catch{response.writeHead(404).end();}
-}).listen(41737,'127.0.0.1',()=>console.log('RODA Black & Yellow: http://127.0.0.1:41737/'));
+}).listen(41737,'127.0.0.1',()=>console.log('RODA Black & Yellow 2.0: http://127.0.0.1:41737/'));
 `);
 fs.writeFileSync(path.join(destination,'LEIA-ME.txt'),[
- 'RODA BLACK & YELLOW — prévia local',
+ 'RODA BLACK & YELLOW 2.0 — prévia local',
  'Execute node abrir.cjs e abra http://127.0.0.1:41737/ no navegador.',
  'O pacote usa a interface do repositório, com dados exclusivamente fictícios, sem autenticação ou conexão externa.',
  'Use a barra de demonstração para abrir Comunidade, Amigos, Chamada e Configurações. Fontes de mídia são sintéticas.',
+ 'Abra comparacao.html para ver a galeria, quando incluída no pacote.',
  'A prévia é somente leitura. Para mídias e permissões reais, use o Beta isolado conforme o roteiro do projeto.'
 ].join('\n'));
+if(process.argv.includes('--galeria')){
+ const screenshots=path.join(destination,'capturas'),references=path.join(destination,'referencias');
+ fs.mkdirSync(screenshots,{recursive:true});
+ fs.cpSync(path.join(root,'docs','referencias','black-yellow'),references,{recursive:true});
+ const pages=[
+  ['Comunidade e mensagens','chat',1],['Chamadas e webcam','call',2],['Transmissão em foco','call-focus',2],
+  ['Chamada no celular','call-mobile',4],['Amigos','amigos',1],['Mensagens privadas','dm',1],
+  ['Perfil','preview-perfil',3],['Aparência','aparencia',3],['Voz e vídeo','voz-video',3],
+  ['Navegação mobile','mobile',4],['Soundboard','soundboard-grid',2],['Login','login',1]
+ ];
+ const concepts=['01-comunidade.png','02-chamadas.png','03-perfis-configuracoes.png','04-mobile.png'];
+ const sections=pages.map(([title,stem,concept])=>{
+  const figures=[['anterior','Interface anterior'],['by1','Black & Yellow inicial'],['by2','Black & Yellow 2.0']].map(([version,label])=>{
+   const file='roda-'+stem+'-'+version+'.png';
+   fs.copyFileSync(path.join(root,'bin',file),path.join(screenshots,file));
+   return '<figure><figcaption>'+label+'</figcaption><a href="capturas/'+file+'"><img loading="lazy" src="capturas/'+file+'" alt="'+title+' — '+label+'"></a></figure>';
+  });
+  const original='referencias/'+concepts[concept-1];
+  return '<section><h2>'+title+'</h2><div>'+figures.join('')+
+   '<figure><figcaption>Referência conceitual</figcaption><a href="'+original+'"><img loading="lazy" src="'+original+'" alt="Referência conceitual"></a></figure></div></section>';
+ });
+ fs.writeFileSync(path.join(destination,'comparacao.html'),`<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RODA Black &amp; Yellow 2.0</title><style>
+:root{color-scheme:dark;background:#09090b;color:#f5f5f5;font:16px "Segoe UI",system-ui,sans-serif}body{max-width:1720px;margin:auto;padding:clamp(14px,3vw,42px)}h1{margin:0}p,figcaption{color:#a1a1aa}section{margin:30px 0}section div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:12px}figure{margin:0;min-width:0}figcaption{margin-bottom:6px}img{display:block;width:100%;border:1px solid #303034;border-radius:8px;box-sizing:border-box}
+</style><body><h1>RODA Black &amp; Yellow 2.0</h1><p>Capturas do Edge com dados fictícios e mídia sintética. Selecione uma imagem para ampliá-la.</p>${sections.join('\n')}</body></html>`);
+}
 console.log(destination);

@@ -1,7 +1,7 @@
-const CACHE='roda-shell-v58';
+const CACHE='roda-shell-v59';
 const SHELL=['./','./index.html','./assets/styles/theme.css?v=52','./assets/styles/theme-roda-yellow.css?v=52','./icons/icon.svg','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-maskable-512.png','./icons/ui-symbols.svg','./icons/roda-logo-yellow.png'];
 SHELL.push('./assets/workspace-layout.js');
-SHELL.push('./assets/styles/black-yellow.css?v=1');
+SHELL.push('./assets/styles/black-yellow.css?v=2');
 SHELL.push('./assets/quick-navigation.js');
 SHELL.push('./assets/conversation-scroll.js');
 SHELL.push('./assets/history-window.js');
