@@ -20,6 +20,12 @@ Impacto: restaura assinaturas ao ativar janela. Sem alteração de captura, qual
 - Impacto: vídeo ativo em segundo plano pode consumir mais recursos do que o cancelamento forçado. Prioridade: estabilidade. Reversão pelo commit desta etapa, sem banco ou infraestrutura.
 - Teste ferramentas/test-background-media.cjs executa o handler real com objetos de teste: não cancela vídeo, não reassina sala antiga, restaura imagens e permite ciclos repetidos. Não é teste real de chamada.
 
+## Recuperação de acesso — 10/12/2026
+
+- O endpoint de autenticação anterior não resolve no DNS, e a versão publicada ainda apontava para ele. O projeto `roda` na organização HonorioWork, identificado por `vrqqvfhggugyrtboxklz`, voltou ao estado Healthy. A inspeção confirmou nove usuários com perfis, quatro servidores e sete mensagens, preservados.
+- Restaurado o cadastro por convite com a função `invite-signup` e a tabela de controle de frequência protegida por RLS. A chave pública respondeu HTTP 200 no health de Auth. Credenciais fictícias foram rejeitadas com HTTP 400 e convite inválido com HTTP 403. Nenhuma conta criada no teste.
+- O cliente local aponta ao projeto recuperado e teve o cache incrementado. A publicação isolada da correção de conexão e o login com credenciais reais dependem da confirmação e validação do proprietário. Não houve alteração do LiveKit existente.
+
 ## Reconstrução da comunidade sobre 64f1720
 
 - Black & Yellow 3.0 reprovado visualmente. Checkpoint local `roda-before-community-reconstruction` em `64f1720`. A candidata cobre comunidade e canais de texto. As outras telas aguardam aprovação antes de receber o padrão.
