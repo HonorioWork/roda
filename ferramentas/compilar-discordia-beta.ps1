@@ -1,0 +1,52 @@
+param(
+    [Parameter(Mandatory = $true)][string]$WixBin,
+    [string]$WebView2Dist
+)
+$ErrorActionPreference = 'Stop'
+$Root = Split-Path $PSScriptRoot -Parent
+if (-not $WebView2Dist) { $WebView2Dist = Join-Path $Root 'aplicativo-windows/dist' }
+$WixBin = (Resolve-Path -LiteralPath $WixBin).Path
+$WebView2Dist = (Resolve-Path -LiteralPath $WebView2Dist).Path
+$Out = New-Item -ItemType Directory -Force -Path (Join-Path $Root 'bin/discordia-beta-local')
+$Stage = New-Item -ItemType Directory -Force -Path (Join-Path $Out.FullName 'windows')
+$Build = New-Item -ItemType Directory -Force -Path (Join-Path $Out.FullName 'obj')
+function Invoke-BuildTool([string]$Exe, [string[]]$ArgsList) {
+    & $Exe @ArgsList
+    if ($LASTEXITCODE -ne 0) { throw "$Exe falhou com código $LASTEXITCODE" }
+}
+Invoke-BuildTool 'node' @((Join-Path $Root 'ferramentas/empacotar-roda-visual.cjs'), '--discordia')
+$Core = 'Microsoft.Web.WebView2.Core.dll'
+$Forms = 'Microsoft.Web.WebView2.WinForms.dll'
+foreach ($Name in @($Core, $Forms, 'WebView2Loader.dll')) {
+    Copy-Item -LiteralPath (Join-Path $WebView2Dist $Name) -Destination $Stage.FullName
+}
+Copy-Item -LiteralPath (Join-Path $WebView2Dist 'Roda.exe.config') -Destination (Join-Path $Stage.FullName 'Discordia.exe.config')
+Copy-Item -LiteralPath (Join-Path $Root 'aplicativo-windows/LEIAME.txt') -Destination $Stage.FullName
+
+$Compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
+$Icon = Join-Path $Root 'icons/discordia.ico'
+$Application = Join-Path $Stage.FullName 'Discordia.exe'
+Invoke-BuildTool $Compiler @('/nologo', '/target:winexe', '/platform:x64', '/codepage:65001',
+    "/out:$Application", "/win32icon:$Icon", '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll',
+    "/reference:$(Join-Path $Stage.FullName $Core)", "/reference:$(Join-Path $Stage.FullName $Forms)",
+    (Join-Path $Root 'aplicativo-windows/Program.cs'))
+
+$Web = Join-Path $Out.FullName 'web'
+$WebFragment = Join-Path $Build.FullName 'DiscordiaWeb.wxs'
+$InstallerObject = Join-Path $Build.FullName 'DiscordiaBeta.wixobj'
+$WebObject = Join-Path $Build.FullName 'DiscordiaWeb.wixobj'
+$Msi = Join-Path $Out.FullName 'Discordia-Beta-Setup-2.0.0.msi'
+Push-Location (Join-Path $Root 'installer-windows')
+try {
+    Invoke-BuildTool (Join-Path $WixBin 'heat.exe') @('dir', $Web, '-cg', 'DiscordiaWeb', '-dr', 'INSTALLFOLDER',
+        '-ag', '-template', 'fragment', '-var', 'var.BetaRoot', '-sreg', '-scom', '-out', $WebFragment)
+    Invoke-BuildTool (Join-Path $WixBin 'candle.exe') @('-arch','x64', "-dBetaDir=$($Stage.FullName)", '-out', $InstallerObject, 'DiscordiaBeta.wxs')
+    Invoke-BuildTool (Join-Path $WixBin 'candle.exe') @('-arch','x64', "-dBetaRoot=$Web", '-out', $WebObject, $WebFragment)
+    Invoke-BuildTool (Join-Path $WixBin 'light.exe') @('-cultures:pt-br', '-sice:ICE38', '-sice:ICE64', '-out', $Msi, $InstallerObject, $WebObject)
+} finally { Pop-Location }
+
+# Keep the portable layout identical to the installed layout and include the local download.
+Copy-Item -LiteralPath $Web -Destination $Stage.FullName -Recurse -Force
+$Downloads = New-Item -ItemType Directory -Force -Path (Join-Path $Out.FullName 'downloads')
+Copy-Item -LiteralPath $Msi -Destination $Downloads.FullName
+Get-Item -LiteralPath $Application, $Msi | Select-Object FullName, Length

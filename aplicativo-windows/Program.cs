@@ -5,18 +5,15 @@ using System.IO;
 using System.Media;
 using System.Net;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-[assembly: System.Reflection.AssemblyTitle("Roda")]
-[assembly: System.Reflection.AssemblyProduct("Roda")]
+[assembly: System.Reflection.AssemblyTitle("DISCÓRDIA")]
+[assembly: System.Reflection.AssemblyProduct("DISCÓRDIA")]
 [assembly: System.Reflection.AssemblyCompany("HonorioWork")]
-[assembly: System.Reflection.AssemblyVersion("1.5.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.5.1.0")]
+[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.0.0.0")]
 
 namespace RodaWindows
 {
@@ -34,10 +31,9 @@ namespace RodaWindows
 
     internal sealed class RodaWindow : Form
     {
-        private const string CurrentVersion = "1.5.1";
-        private const string RodaUrl = "https://honoriowork.github.io/roda/?app=windows";
-        private const string UpdateManifestUrl = "https://honoriowork.github.io/roda/updates/windows.json";
-        private const string TrustedDownloadHost = "honoriowork.github.io";
+        private const string CurrentVersion = "2.0.0";
+        private const string AppName = "DISCÓRDIA Beta";
+        private const string PreviewOrigin = "https://discordia.local";
         private const int RestoreHotKeyId = 1;
         private const int WmHotKey = 0x0312;
         private const uint RestoreHotKeyModifiers = 0x4000 | 0x0002 | 0x0004; // No repeat, Ctrl, Shift.
@@ -65,7 +61,7 @@ namespace RodaWindows
 
         public RodaWindow()
         {
-            Text = "Roda";
+            Text = AppName;
             StartPosition = FormStartPosition.Manual;
             Size = new Size(1180, 700);
             MinimumSize = new Size(420, 520);
@@ -77,17 +73,17 @@ namespace RodaWindows
             trayIcon = new NotifyIcon
             {
                 Icon = Icon,
-                Text = "Roda",
+                Text = AppName,
                 Visible = true
             };
             trayIcon.BalloonTipClicked += delegate { RestoreWindow(); };
             trayIcon.DoubleClick += delegate { RestoreWindow(); };
             ContextMenuStrip trayMenu = new ContextMenuStrip();
-            trayMenu.Items.Add("Abrir Roda", null, delegate { RestoreWindow(); });
+            trayMenu.Items.Add("Abrir DISCÓRDIA", null, delegate { RestoreWindow(); });
             restoreHotKeyMenu = new ToolStripMenuItem("Atalho global para abrir (Ctrl+Shift+F9)");
             restoreHotKeyMenu.Click += delegate { ToggleRestoreHotKey(); };
             trayMenu.Items.Add(restoreHotKeyMenu);
-            trayMenu.Items.Add("Sair do Roda", null, delegate { ExitRoda(); });
+            trayMenu.Items.Add("Sair da DISCÓRDIA", null, delegate { ExitRoda(); });
             trayIcon.ContextMenuStrip = trayMenu;
             callRingtoneTimeout = new Timer { Interval = 65000 };
             callRingtoneTimeout.Tick += delegate { StopIncomingRingtone(); };
@@ -206,12 +202,11 @@ namespace RodaWindows
             Shown -= InitializeRoda;
             try
             {
-                if (await TryInstallUpdateAsync()) return;
-                startupStatus.Text = "Abrindo o Roda…";
+                startupStatus.Text = "Abrindo a DISCÓRDIA…";
 
                 string dataFolder = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "Roda",
+                    "DiscordiaBeta",
                     "WebView2");
                 Directory.CreateDirectory(dataFolder);
 
@@ -225,6 +220,16 @@ namespace RodaWindows
                 core.Settings.AreBrowserAcceleratorKeysEnabled = false;
                 core.Settings.IsZoomControlEnabled = true;
                 core.Settings.UserAgent = core.Settings.UserAgent + " RodaWindows/" + CurrentVersion;
+                string appOrigin = ReadBetaOrigin();
+                if (appOrigin == PreviewOrigin)
+                    core.SetVirtualHostNameToFolderMapping("discordia.local",
+                        Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "web"), CoreWebView2HostResourceAccessKind.DenyCors);
+                core.NavigationStarting += delegate(object navigationSender, CoreWebView2NavigationStartingEventArgs navigation)
+                {
+                    if (IsAppOrigin(navigation.Uri, appOrigin)) return;
+                    navigation.Cancel = true;
+                    if (navigation.IsUserInitiated) OpenExternal(navigation.Uri);
+                };
                 core.NavigationCompleted += delegate
                 {
                     bool background = !Visible || WindowState == FormWindowState.Minimized;
@@ -235,16 +240,18 @@ namespace RodaWindows
                 core.NewWindowRequested += delegate(object requestSender, CoreWebView2NewWindowRequestedEventArgs request)
                 {
                     request.Handled = true;
-                    core.Navigate(request.Uri);
+                    if (IsAppOrigin(request.Uri, appOrigin)) core.Navigate(request.Uri);
+                    else if (request.IsUserInitiated) OpenExternal(request.Uri);
                 };
                 core.ProcessFailed += delegate
                 {
-                    BeginInvoke(new Action(delegate { ShowFailure("O aplicativo encontrou uma falha. Feche e abra o Roda novamente."); }));
+                    BeginInvoke(new Action(delegate { ShowFailure("O aplicativo encontrou uma falha. Feche e abra a DISCÓRDIA novamente."); }));
                 };
                 core.WebMessageReceived += delegate(object messageSender, CoreWebView2WebMessageReceivedEventArgs message)
                 {
                     try
                     {
+                        if (!IsAppOrigin(message.Source, appOrigin)) return;
                         string value = message.TryGetWebMessageAsString();
                         string[] parts = value.Split(new[] { '\t' }, 3);
                         if (value == "RODA_CALL_STOP")
@@ -273,16 +280,43 @@ namespace RodaWindows
 
                 startupStatus.Visible = false;
                 webView.Visible = true;
-                core.Navigate(RodaUrl + "&versao=" + CurrentVersion + "&atual=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                core.Navigate(appOrigin + "/index.html?app=windows&beta=1&versao=" + CurrentVersion);
             }
             catch (WebView2RuntimeNotFoundException)
             {
-                ShowFailure("O componente WebView2 do Windows não foi encontrado. Atualize o Microsoft Edge ou instale o WebView2 Runtime e abra o Roda novamente.");
+                ShowFailure("O componente WebView2 do Windows não foi encontrado. Atualize o Microsoft Edge ou instale o WebView2 Runtime e abra a DISCÓRDIA novamente.");
             }
             catch (Exception)
             {
-                ShowFailure("Não foi possível abrir o Roda. Confira a conexão com a internet e tente novamente.");
+                ShowFailure("Não foi possível abrir a DISCÓRDIA. Confira a conexão com a internet e tente novamente.");
             }
+        }
+
+        private static string ReadBetaOrigin()
+        {
+            string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiscordiaBeta", "beta-origin.txt");
+            if (!File.Exists(file)) return PreviewOrigin;
+            Uri uri;
+            if (!Uri.TryCreate(File.ReadAllText(file).Trim(), UriKind.Absolute, out uri) ||
+                uri.Scheme != Uri.UriSchemeHttps || uri.IsLoopback || uri.UserInfo.Length != 0 ||
+                uri.AbsolutePath != "/" || uri.Query.Length != 0 || uri.Fragment.Length != 0 ||
+                string.Equals(uri.Host, "honoriowork.github.io", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Informe a origem HTTPS isolada do Beta.");
+            return uri.GetLeftPart(UriPartial.Authority);
+        }
+
+        private static bool IsAppOrigin(string address, string origin)
+        {
+            Uri uri;
+            return Uri.TryCreate(address, UriKind.Absolute, out uri) && uri.UserInfo.Length == 0 &&
+                string.Equals(uri.GetLeftPart(UriPartial.Authority), origin, StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static void OpenExternal(string address)
+        {
+            Uri uri;
+            if (!Uri.TryCreate(address, UriKind.Absolute, out uri) || uri.Scheme != Uri.UriSchemeHttps || uri.UserInfo.Length != 0) return;
+            try { Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true }); } catch { }
         }
 
         private void RestoreWindow()
@@ -314,7 +348,7 @@ namespace RodaWindows
 
         private void PostWindowState(string state)
         {
-            try { webView.CoreWebView2?.PostWebMessageAsString(state); } catch { }
+            try { if (webView.CoreWebView2 != null) webView.CoreWebView2.PostWebMessageAsString(state); } catch { }
         }
 
         private void StartIncomingRingtone()
@@ -334,9 +368,9 @@ namespace RodaWindows
         private void StopIncomingRingtone()
         {
             callRingtoneTimeout.Stop();
-            try { callRingtone?.Stop(); } catch { }
-            try { callRingtone?.Dispose(); } catch { }
-            try { callRingtoneStream?.Dispose(); } catch { }
+            try { if (callRingtone != null) callRingtone.Stop(); } catch { }
+            try { if (callRingtone != null) callRingtone.Dispose(); } catch { }
+            try { if (callRingtoneStream != null) callRingtoneStream.Dispose(); } catch { }
             callRingtone = null;
             callRingtoneStream = null;
         }
@@ -402,101 +436,14 @@ namespace RodaWindows
                 if (!trayHintShown)
                 {
                     trayHintShown = true;
-                    trayIcon.BalloonTipTitle = "Roda continua aberto";
-                    trayIcon.BalloonTipText = "Sua chamada continua em segundo plano. Clique duas vezes no ícone do Roda para voltar.";
+                    trayIcon.BalloonTipTitle = "DISCÓRDIA continua aberto";
+                    trayIcon.BalloonTipText = "Sua chamada continua em segundo plano. Clique duas vezes no ícone da DISCÓRDIA para voltar.";
                     trayIcon.BalloonTipIcon = ToolTipIcon.Info;
                     trayIcon.ShowBalloonTip(8000);
                 }
                 return;
             }
             base.OnFormClosing(args);
-        }
-
-        private async Task<bool> TryInstallUpdateAsync()
-        {
-            try
-            {
-                string cacheBuster = "?t=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-                string json;
-                using (WebClient client = NewWebClient())
-                    json = await client.DownloadStringTaskAsync(new Uri(UpdateManifestUrl + cacheBuster));
-
-                string versionText = ReadJsonString(json, "version");
-                string urlText = ReadJsonString(json, "url");
-                string expectedHash = ReadJsonString(json, "sha256").ToUpperInvariant();
-                Version available;
-                Uri downloadUri;
-                if (!Version.TryParse(versionText, out available) ||
-                    available <= new Version(CurrentVersion) ||
-                    !Uri.TryCreate(urlText, UriKind.Absolute, out downloadUri) ||
-                    downloadUri.Scheme != Uri.UriSchemeHttps ||
-                    !string.Equals(downloadUri.Host, TrustedDownloadHost, StringComparison.OrdinalIgnoreCase) ||
-                    !downloadUri.AbsolutePath.StartsWith("/roda/downloads/", StringComparison.Ordinal) ||
-                    !Regex.IsMatch(expectedHash, "^[A-F0-9]{64}$"))
-                    return false;
-
-                startupStatus.Text = "Baixando a atualização " + versionText + "…";
-                string updates = Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-                    "Roda",
-                    "Updates");
-                Directory.CreateDirectory(updates);
-                string attemptMarker = Path.Combine(updates, "last-attempt-" + versionText + ".txt");
-                if (File.Exists(attemptMarker) && File.GetLastWriteTimeUtc(attemptMarker) > DateTime.UtcNow.AddHours(-6))
-                    return false;
-                string finalPath = Path.Combine(updates, "Roda-Setup-" + versionText + ".msi");
-                string temporaryPath = finalPath + ".download";
-                if (File.Exists(temporaryPath)) File.Delete(temporaryPath);
-
-                using (WebClient client = NewWebClient())
-                    await client.DownloadFileTaskAsync(downloadUri, temporaryPath);
-
-                if (!string.Equals(FileSha256(temporaryPath), expectedHash, StringComparison.OrdinalIgnoreCase))
-                {
-                    File.Delete(temporaryPath);
-                    throw new InvalidDataException("A atualização baixada não passou na verificação.");
-                }
-                if (File.Exists(finalPath)) File.Delete(finalPath);
-                File.Move(temporaryPath, finalPath);
-
-                startupStatus.Text = "Instalando a atualização " + versionText + "…";
-                File.WriteAllText(attemptMarker, DateTime.UtcNow.ToString("O"));
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = "msiexec.exe",
-                    Arguments = "/i \"" + finalPath + "\" /passive /norestart",
-                    UseShellExecute = true
-                });
-                allowExit = true;
-                BeginInvoke(new Action(Close));
-                return true;
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        private static WebClient NewWebClient()
-        {
-            WebClient client = new WebClient();
-            client.Headers[HttpRequestHeader.UserAgent] = "RodaWindows/" + CurrentVersion;
-            client.Headers[HttpRequestHeader.CacheControl] = "no-cache";
-            return client;
-        }
-
-        private static string ReadJsonString(string json, string property)
-        {
-            Match match = Regex.Match(json, "\"" + Regex.Escape(property) + "\"\\s*:\\s*\"([^\"]*)\"",
-                RegexOptions.CultureInvariant);
-            return match.Success ? match.Groups[1].Value : string.Empty;
-        }
-
-        private static string FileSha256(string path)
-        {
-            using (SHA256 sha = SHA256.Create())
-            using (FileStream stream = File.OpenRead(path))
-                return BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", string.Empty);
         }
 
         private void ShowFailure(string message)
@@ -507,7 +454,7 @@ namespace RodaWindows
                 AutoSize = true,
                 ForeColor = Color.White,
                 Font = new Font("Segoe UI", 18, FontStyle.Bold),
-                Text = "Roda"
+                Text = AppName
             };
             Label detail = new Label
             {

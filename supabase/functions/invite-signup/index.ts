@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
-const allowedOrigin = "https://honoriowork.github.io";
+const allowedOrigin = Deno.env.get("RODA_WEB_ORIGIN") || "https://honoriowork.github.io";
 const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 

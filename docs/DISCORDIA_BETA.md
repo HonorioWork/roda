@@ -1,0 +1,24 @@
+# DISCÓRDIA Beta 2.0.0
+
+Protótipo funcional local de comunidades, chat, amigos, DMs, perfil, ajustes e chamadas, com dados fictícios e mídia sintética. O Beta hospedado usa os mesmos fluxos com Supabase e LiveKit isolados. O nome DISCÓRDIA é provisório.
+
+## Abrir e instalar
+
+- Windows x64 com [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Execute `Discordia-Beta-Setup-2.0.0.msi` e abra **DISCÓRDIA Beta** pelo menu Iniciar ou pela área de trabalho. O instalador é por usuário e sem assinatura digital. O ZIP inclui também a pasta `windows` para execução portátil. Mantenha os arquivos da pasta junto de `Discordia.exe`.
+- Versão web local. Extraia o ZIP, execute `node abrir.cjs` e abra [a prévia local](http://127.0.0.1:41739/). A rota `/?login` abre a tela de entrada. As capturas no ZIP têm dados fictícios e foram feitas no Edge.
+- O Beta Windows tem instalação e perfil separados da versão anterior. Para atualizar, feche o aplicativo pela bandeja e execute um MSI Beta de versão superior. Para desinstalar, use **Configurações → Aplicativos instalados**. O perfil Beta em `%LOCALAPPDATA%\DiscordiaBeta` pode ser guardado para reinstalação. Para preservar sua conta e dados do RODA, mantenha a instalação e o perfil antigos. A sessão depende da origem e do projeto de autenticação.
+- Após ativar a origem HTTPS isolada, grave apenas essa origem em `%LOCALAPPDATA%\DiscordiaBeta\beta-origin.txt` com o aplicativo fechado. Remova esse arquivo para voltar à demonstração. No Android, iPhone e desktop, abra a mesma origem pelo navegador. A instalação pela tela inicial é uma PWA. Captura de tela com áudio, segundo plano e PiP dependem do navegador e do sistema.
+
+## Ativação e publicação
+
+A lista única de ações do proprietário está no [roteiro de chamadas](ROTEIRO_CHAMADAS.md). O gerador produz o site web/PWA e os arquivos de configuração isolados. Hospede apenas a pasta `web`. Mantenha os segredos LiveKit nas funções do Supabase e use apenas a chave pública no navegador. Confirme a conectividade em duas redes, incluindo o fallback TURN quando a rede limitar UDP. Para cópias regulares, exporte o banco e faça backup dos objetos de Storage separadamente. [Guia de backups do Supabase](https://supabase.com/docs/guides/platform/backups) · [Conectividade LiveKit](https://docs.livekit.io/deploy/admin/firewall/)
+
+A preparação local teve custo adicional de **R$ 0**. A capacidade gratuita de Supabase, LiveKit e Pages está no roteiro. Reconfirme as cotas antes de ativar o Beta. [Supabase](https://supabase.com/pricing) · [LiveKit](https://docs.livekit.io/deploy/admin/quotas-and-limits/) · [Cloudflare Pages](https://developers.cloudflare.com/pages/platform/limits/)
+
+Antes da publicação definitiva, pesquise `DISCÓRDIA`, `DISCORDIA` e `DISCORD` por similaridade e titular, com atenção a software e comunicação, e verifique os domínios e identificadores pretendidos. A semelhança com Discord exige análise específica. Disponibilidade e risco de conflito seguem pendentes. [INPI](https://www.gov.br/inpi/pt-br/servicos/marcas) · [Registro.br](https://registro.br/)
+
+## Compilação
+
+Use Node.js, WiX 3.14 e as DLLs x64 do WebView2 já usadas pelo RODA (ou informe `-WebView2Dist`). Na raiz do checkout, execute `ferramentas/compilar-discordia-beta.ps1 -WixBin CAMINHO_DO_WIX`. O pacote local fica em `bin/discordia-beta-local`. O símbolo, a versão horizontal clara e escura, os PNGs e o ICO estão em `icons/`. Alterações futuras de marca ficam concentradas em `assets/brand.js`, nos ícones e nos metadados dos pacotes.
+
+O MSI teve verificação por extração administrativa, e a interface passou pelos testes em Edge. O ciclo completo de instalação, atualização e desinstalação em máquina limpa e a validação de autenticação e mídia com duas contas e dois dispositivos físicos permanecem pendentes.

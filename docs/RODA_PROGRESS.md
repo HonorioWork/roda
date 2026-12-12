@@ -1,4 +1,15 @@
-# Continuidade RODA — 2026-12-06
+# Progresso técnico — DISCÓRDIA
+
+## DISCÓRDIA Beta — 2026-12-12
+
+- Base `4a4300d` inclui `e3b30bc`. Checkpoint recuperável `checkpoint/pre-discordia-beta`. Consolidação preserva o histórico e o estado da matriz de recursos.
+- Marca provisória integrada à web, login/cadastro, navegação, configurações, notificações, PWA e Windows. Símbolo original, variantes horizontais clara e escura, PNGs, ícone multirresolução e manifesto. Componentes compartilhados de comunidade, amigos, conversas privadas e ajustes.
+- MSI 2.0.0 per-user, perfil separado, versão portátil e pacote web local. A extração administrativa confirmou o executável, WebView2 e a prévia. MSI sem assinatura. O modo hospedado depende de origem HTTPS isolada. Ativação e instalação em [DISCÓRDIA Beta](DISCORDIA_BETA.md).
+- Passaram no Edge os testes de interface e responsividade, smoke de login/temas e oito capturas. No cenário de comunidade a 1440 × 900, o teste mediu aproximadamente 202 ms até o carregamento, 68 ms de tarefas e 5,09 MiB de heap JS. Medição pontual local, sem teste de RAM total ou comparação com Discord. A transmissão da galeria usa mídia sintética.
+- Passaram os testes de rollback e instalação de banco vazio em PGlite, limites de autorização e anexos, token/relay LiveKit simulado, rolagem, ganho/sensibilidade, recuperação móvel, câmera, PiP, segundo plano e push-to-talk. Sem validação de mídia real.
+- Pendências da matriz. Autenticação, RLS e mídia em serviço hospedado, instalação/atualização/desinstalação em Windows limpo e validação em dois aparelhos seguem abertas. Disponibilidade de marca e domínio ainda deverá ser confirmada antes da publicação definitiva. Custo adicional de R$ 0.
+
+## Continuidade RODA — 2026-12-06
 
 ## Escopo e restrições
 Executar o pedido ATUALIZAÇÃO GERAL por etapas: P0 mídia, segurança, P1 comunicação/comunidades/perfis/UI, desempenho, P2 apps/recursos avançados. R$0; preservar dados e arquitetura cloud; notebook apenas reserva. Sem mudanças externas de infraestrutura ou deploy instável. Não afirmar testes reais com mídia simulada.
@@ -209,7 +220,7 @@ Impacto: restaura assinaturas ao ativar janela. Sem alteração de captura, qual
 | Voz, webcam, transmissão, PiP | Implementado em parte, aguardando teste real | Grade, foco, seleção entre transmissões e miniaturas recolhíveis testados localmente sem desmontar os vídeos. Adaptive Stream, Dynacast, resolução/FPS, PiP e push-to-talk com foco preservados. Push-to-talk global e validação em dois aparelhos pendentes. |
 | Soundboard | Implementado, aguardando teste real | Efeitos padrão, favoritos locais por conta, prévia, volume, silenciamento e limite transacional para efeitos padrão. Permissões por servidor e cargo, catálogo personalizado, prévia, favoritos e administração testados localmente. Reprodução real pendente. |
 | Notificações, Windows e PWA | Parcial | Central, alertas e silenciamento local por canal ou servidor. Atalho global para restaurar a janela Windows com registro/liberação testados. Push, teste da tecla física e segundo plano nos dispositivos pendentes. |
-| Beta web e Windows | Pacote preparado localmente | Pacote web separado do SQL, verificador HTTPS e atalho Edge. Provisionamento autorizado, duas contas, mídia real e instalador nativo de teste pendentes. |
+| Beta web e Windows | Pacote preparado localmente | Web/PWA separado do SQL, MSI x64 per-user, prévia, verificador HTTPS e atalho Edge. Provisionamento isolado, duas contas, mídia real e ciclo de instalação em máquina limpa pendentes. |
 | Segurança, infraestrutura e recursos avançados | Pendente | E2EE, contingência externa e itens P2 do prompt mestre pendentes. Produção fora do ambiente de teste. |
 
 ### Registro anterior

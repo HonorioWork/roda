@@ -3,12 +3,14 @@ const path=require('node:path');
 const {execFileSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
 const community=process.argv.includes('--comunidade');
-const label=community?'RODA — Comunidades':'RODA Black & Yellow 3.0';
-const destination=path.join(root,'bin',community?'roda-comunidade-local':'roda-black-yellow-3-local');
+const discordia=process.argv.includes('--discordia');
+const label=discordia?'DISCÓRDIA Beta · Demonstração local':community?'RODA — Comunidades':'RODA Black & Yellow 3.0';
+const destination=path.join(root,'bin',discordia?'discordia-beta-local':community?'roda-comunidade-local':'roda-black-yellow-3-local');
 const web=path.join(destination,'web');
 fs.mkdirSync(web,{recursive:true});
 for(const directory of ['assets','icons'])fs.cpSync(path.join(root,directory),path.join(web,directory),{recursive:true});
 for(const file of ['manifest.webmanifest'])fs.copyFileSync(path.join(root,file),path.join(web,file));
+if(discordia)fs.cpSync(path.join(root,'downloads','index.html'),path.join(web,'downloads','index.html'));
 function isolateIndex(source){
  const index=(community?source.replace('<body>','<body data-community-preview>'):source)
  .replace(/<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/[^"]+"><\/script>/g,'')
@@ -16,7 +18,7 @@ function isolateIndex(source){
  .replace(/const CFG=\{URL:"[^"]+",KEY:"[^"]+"\};/,'const CFG={URL:"https://roda-preview.example.invalid",KEY:"somente-previa"};')
  .replace(/<script>\r?\nconst CFG=/, '<script src="fixture.js"></script><script>\nconst CFG=');
  if(!index.includes('src="fixture.js"')||index.includes('.supabase.co')||index.includes('cdn.jsdelivr.net'))throw new Error('A configuração da prévia não ficou isolada.');
- return index;
+ return discordia?index.replace('<meta charset="utf-8">','<meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\'; style-src \'self\' \'unsafe-inline\'; img-src \'self\' data: blob:; media-src \'self\' blob:; connect-src \'none\'; object-src \'none\'; base-uri \'self\'">'):index;
 }
 fs.writeFileSync(path.join(web,'index.html'),isolateIndex(fs.readFileSync(path.join(root,'index.html'),'utf8')));
 if(community){
@@ -36,7 +38,8 @@ figure{margin:0;min-width:0}figcaption{margin-bottom:8px}img{display:block;width
 <figure><figcaption>RODA Black &amp; Yellow 3.0 · 64f1720</figcaption><a href="antes.png"><img src="antes.png" alt="Comunidade RODA anterior"></a></figure>
 <figure><figcaption>RODA · comunidade reconstruída</figcaption><a href="comunidade.png"><img src="comunidade.png" alt="Comunidade RODA reconstruída"></a></figure></section></body></html>`);
 }
-fs.copyFileSync(path.join(__dirname,'roda-visual-fixture.js'),path.join(web,'fixture.js'));
+const fixture=fs.readFileSync(path.join(__dirname,'roda-visual-fixture.js'),'utf8');
+fs.writeFileSync(path.join(web,'fixture.js'),discordia?fixture.replaceAll('Comunidade RODA','Comunidade DISCÓRDIA'):fixture);
 fs.writeFileSync(path.join(destination,'abrir.cjs'),`const fs=require('node:fs');
 const http=require('node:http');
 const path=require('node:path');
@@ -45,24 +48,25 @@ const mime={html:'text/html; charset=utf-8',js:'text/javascript',css:'text/css',
 module.exports=http.createServer(async (request,response)=>{
   try{
     const url=new URL(request.url,'http://127.0.0.1');
-    const relative=decodeURIComponent(url.pathname==='/'?'/index.html':url.pathname);
-    const file=path.resolve(root,'.'+relative);
-    if(!file.startsWith(root+path.sep))throw new Error('Caminho inválido');
+    const relative=decodeURIComponent(url.pathname.endsWith('/')?url.pathname+'index.html':url.pathname);
+    const isInstaller=${discordia}&&relative==='/downloads/Discordia-Beta-Setup-2.0.0.msi';
+    const file=isInstaller?path.join(__dirname,'downloads','Discordia-Beta-Setup-2.0.0.msi'):path.resolve(root,'.'+relative);
+    if(!isInstaller&&!file.startsWith(root+path.sep))throw new Error('Caminho inválido');
     const body=await fs.promises.readFile(file);
     response.writeHead(200,{'Content-Type':mime[path.extname(file).slice(1)]||'application/octet-stream',
       'Content-Security-Policy':"default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'self'"}).end(body);
   }catch{response.writeHead(404).end();}
-}).listen(41737,'127.0.0.1',()=>console.log('${label}: http://127.0.0.1:41737/'));
+}).listen(${discordia?41739:41737},'127.0.0.1',()=>console.log('${label}'));
 `);
 fs.writeFileSync(path.join(destination,'LEIA-ME.txt'),[
  label+' — prévia local',
- 'Execute node abrir.cjs e abra http://127.0.0.1:41737/ no navegador.',
+ 'Execute node abrir.cjs e abra http://127.0.0.1:'+(discordia?41739:41737)+'/ no navegador.',
  'O pacote usa a interface do repositório, com dados exclusivamente fictícios, sem autenticação ou conexão externa.',
  community?'A tela inicial apresenta a comunidade reconstruída. Abra /antes.html para ver o Black & Yellow 3.0 com os mesmos dados.':'Use a barra de demonstração para abrir Comunidade, Amigos, Chamada e Configurações. Fontes de mídia são sintéticas.',
  'Abra comparacao.html para ver a galeria, quando incluída no pacote.',
  'A prévia é somente leitura. Para mídias e permissões reais, use o Beta isolado conforme o roteiro do projeto.'
 ].join('\n'));
-if(!community&&process.argv.includes('--galeria')){
+if(!discordia&&!community&&process.argv.includes('--galeria')){
  const screenshots=path.join(destination,'capturas'),references=path.join(destination,'referencias');
  fs.mkdirSync(screenshots,{recursive:true});
  fs.cpSync(path.join(root,'docs','referencias','black-yellow'),references,{recursive:true});

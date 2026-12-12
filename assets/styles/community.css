@@ -1,4 +1,4 @@
-/* Community reading and navigation surfaces. The other routes use Black & Yellow 3.0. */
+/* Community reading and navigation surfaces. The same tokens are used by the surrounding shell. */
 #channel-actions {display:none}
 main:has(.community-chat) #channel-actions {display:flex;align-items:center;flex:none}
 main:has(.community-chat)>header #mbtn {margin-inline-start:0}

@@ -7,7 +7,7 @@ const match=html.match(/const CFG=\{URL:"([^"]+)",KEY:"([^"]+)"\};/);
 if(!match)throw new Error('Configuração padrão não encontrada.');
 const url=new URL(process.env.RODA_TEST_SUPABASE_URL||'invalid:');
 const key=process.env.RODA_TEST_SUPABASE_KEY||'';
-if(url.origin===new URL(match[1]).origin||key===match[2])throw new Error('Use um projeto Supabase isolado da produção do Roda.');
+if(url.origin===new URL(match[1]).origin||key===match[2])throw new Error('Use um projeto Supabase isolado da produção.');
 if(url.protocol!=='https:'||url.username||url.password||url.pathname!=='/'||url.search||url.hash){
  throw new Error('Informe a origem HTTPS do Supabase de teste.');
 }
@@ -32,11 +32,11 @@ fs.mkdirSync(setup);
 const build=randomUUID();
 const config=JSON.stringify({URL:url.origin,KEY:key}).replace(/</g,'\\u003c');
 const testHtml=html.replace(match[0],'const CFG='+config+';')
- .replace('<title>Roda</title>','<title>Roda — teste isolado</title>')
- .replace('</head>','<style>#install-app,#install-auth,#windows-download,.download-more{display:none!important}</style></head>')
- .replace("navigator.serviceWorker.register('./sw.js').catch(()=>{})","Promise.resolve()");
+ .replace('<title>DISCÓRDIA</title>','<title>DISCÓRDIA Beta</title>')
+ .replace('</head>','<style>#windows-download,.download-more{display:none!important}</style></head>');
 fs.writeFileSync(path.join(web,'index.html'),testHtml);
-for(const file of ['assets','icons','manifest.webmanifest'])fs.cpSync(path.join(root,file),path.join(web,file),{recursive:true});
+for(const file of ['assets','icons','manifest.webmanifest','sw.js'])fs.cpSync(path.join(root,file),path.join(web,file),{recursive:true});
+if(fs.existsSync(path.join(root,'.nojekyll')))fs.copyFileSync(path.join(root,'.nojekyll'),path.join(web,'.nojekyll'));
 fs.copyFileSync(path.join(root,'docs','ROTEIRO_CHAMADAS.md'),path.join(output,'ROTEIRO_CHAMADAS.md'));
 const migrationDir=path.join(root,'supabase','migrations');
 const migrations=fs.readdirSync(migrationDir).filter(file=>/^\d+_.+\.sql$/.test(file)).sort();
@@ -59,8 +59,9 @@ const guard=[
  '$roda_beta$;'
 ].join('\n');
 fs.writeFileSync(path.join(setup,'instalar-beta-vazio.sql'),
- [guard,...migrationSql,'commit;',''].join('\n\n'));
+ [guard,...migrationSql,fs.readFileSync(path.join(root,'supabase','20261112_signup_invite_fallback.sql'),'utf8'),'commit;',''].join('\n\n'));
 fs.copyFileSync(path.join(root,'supabase','functions','lk-token','index.ts'),path.join(setup,'lk-token.ts'));
+fs.copyFileSync(path.join(root,'supabase','functions','invite-signup','index.ts'),path.join(setup,'invite-signup.ts'));
 fs.writeFileSync(path.join(web,'roda-beta.json'),JSON.stringify({build,supabase:url.origin},null,2)+'\n');
 fs.writeFileSync(path.join(output,'pacote-beta.json'),JSON.stringify({build,web:betaOrigin?.origin||null,supabase:url.origin},null,2)+'\n');
 if(betaOrigin){
@@ -77,6 +78,6 @@ if(betaOrigin){
   ')',
   'start "" "%edge%" --app="'+betaOrigin.origin+'" "--user-data-dir=%LOCALAPPDATA%\\RodaBeta\\'+profile+'"'
  ].join('\r\n');
- fs.writeFileSync(path.join(output,'Abrir-Roda-Beta.cmd'),launch+'\r\n');
+ fs.writeFileSync(path.join(output,'Abrir-Discordia-Beta.cmd'),launch+'\r\n');
 }
 console.log(output);

@@ -1,0 +1,26 @@
+/* Shared app surfaces across community, private chat and settings. */
+#app .brand-bar strong, #auth .auth-brand {letter-spacing:.09em}
+#auth .auth-logo {background:transparent;border:0;box-shadow:none}
+#auth .auth-logo img {width:100%;height:100%;object-fit:contain}
+#app :is(.home-toolbar,.dm-head) {
+  min-height:48px;
+  background:var(--by-content);
+  border-bottom:1px solid var(--by-edge);
+}
+#app .home-toolbar {height:auto;flex:none}
+#app :is(.home-main,.home-page,.dm-history) {min-width:0}
+#app .home-aside,.settings-nav {background:var(--by-panel)}
+#app .friend-item {min-height:52px;padding-block:8px}
+#app .friend-item .common-servers {margin-top:2px}
+#app :is(.home-toolbar,.dm-head) button:focus-visible {outline:2px solid var(--ac);outline-offset:-2px}
+#app .dm-head .dm-peer {gap:9px}
+#app .dm-history .msg {flex-shrink:0}
+.settings-dialog.app-settings .settings-layout {background:var(--by-content)}
+.settings-dialog.app-settings .settings-nav {border-inline-end:1px solid var(--by-edge)}
+.settings-dialog.app-settings .settings-main {min-width:0}
+@media (max-width:767px) {
+  #app .home-toolbar {padding-inline:8px;overflow-x:auto;scrollbar-width:thin}
+  #app .home-toolbar button {white-space:nowrap;flex:none}
+  #app .dm-head .dm-peer {min-width:0}
+  .settings-dialog.app-settings .settings-nav {border-inline-end:0;border-bottom:1px solid var(--by-edge)}
+}

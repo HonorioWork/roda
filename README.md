@@ -1,6 +1,9 @@
-# Roda
+# DISCÓRDIA Beta
 
-Roda é um app de comunidade com mensagens, canais, voz, vídeo e compartilhamento de tela.
+DISCÓRDIA é um app de comunidade com mensagens, canais, voz, vídeo e compartilhamento de tela.
+
+
+[Instalação, teste e publicação do Beta](docs/DISCORDIA_BETA.md)
 
 ## Estrutura
 
@@ -10,12 +13,12 @@ Roda é um app de comunidade com mensagens, canais, voz, vídeo e compartilhamen
 - `supabase/migrations/` — migrations SQL em ordem cronológica.
 - `aplicativo-windows/` — código e artefatos do aplicativo para Windows.
 - `installer-windows/` — definição do instalador MSI.
-- `downloads/` — página pública e instalador atual.
+- `downloads/` — página de download.
 - `downloads/anteriores/` — instaladores antigos preservados para referência.
-- `updates/` — metadados usados pela atualização automática.
+- `updates/` — metadados da versão anterior.
 - `ferramentas/` — scripts de manutenção e assinatura.
 - `docs/` — arquitetura, implantação, conformidade e relatórios.
 
-O site é publicado pelo GitHub Pages. O aplicativo para Windows carrega a versão web publicada e verifica atualizações ao abrir.
+O Beta Windows abre uma demonstração local ou a origem HTTPS isolada configurada pelo proprietário. Atualizações do Beta usam um novo MSI.
 
 Consulte [`docs/ESTRUTURA_DE_ARQUIVOS.md`](docs/ESTRUTURA_DE_ARQUIVOS.md) antes de adicionar arquivos novos.

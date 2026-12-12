@@ -66,6 +66,7 @@
  window.LivekitClient={Track:{Source:{Camera:'camera',Microphone:'microphone',ScreenShare:'screen_share',ScreenShareAudio:'screen_share_audio'}}};
 
  addEventListener('load',()=>{
+  if(new URLSearchParams(location.search).has('login'))return;
   const originalServerCover=serverCover;
   serverCover=group=>{
    if(group.id!==server.id)return originalServerCover(group);
@@ -128,6 +129,7 @@
    previewNav.append(el('button',{type:'button',textContent:label,onclick:action}));
   }
   if(!document.body.hasAttribute('data-community-preview'))document.querySelector('.brand-bar').append(previewNav);
+  if(nativeWindows)document.head.append(el('style',{textContent:'html.native-windows #app {padding-top:var(--brand-row)} html.native-windows .brand-bar {display:flex}'}));
   $('#auth').hidden=true;$('#app').hidden=false;community();
  });
 })();

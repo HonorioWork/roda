@@ -1,0 +1,80 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="DISCÓRDIA Beta" Language="1046" Codepage="65001" Version="2.0.0" Manufacturer="HonorioWork"
+           UpgradeCode="DE56E90A-6366-495A-9A86-F971135374E8">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" SummaryCodepage="1252"
+             Description="Instala o aplicativo independente Discordia para Windows" />
+    <MajorUpgrade DowngradeErrorMessage="Ja existe uma versao mais nova do Discordia instalada." />
+    <MediaTemplate EmbedCab="yes" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPCONTACT" Value="HonorioWork" />
+    <Property Id="ARPPRODUCTICON" Value="DiscordiaIcon.ico" />
+    <Icon Id="DiscordiaIcon.ico" SourceFile="..\icons\discordia.ico" />
+
+    <Property Id="WEBVIEW2VERSION">
+      <RegistrySearch Id="FindMachineWebView2" Root="HKLM"
+                      Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+                      Name="pv" Type="raw" Win64="no" />
+    </Property>
+    <Property Id="WEBVIEW2USERVERSION">
+      <RegistrySearch Id="FindUserWebView2" Root="HKCU"
+                      Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+                      Name="pv" Type="raw" Win64="no" />
+    </Property>
+    <Condition Message="O componente Microsoft Edge WebView2 Runtime e necessario. Atualize o Windows ou instale o WebView2 Runtime.">Installed OR (WEBVIEW2VERSION AND WEBVIEW2VERSION &lt;&gt; &quot;0.0.0.0&quot;) OR (WEBVIEW2USERVERSION AND WEBVIEW2USERVERSION &lt;&gt; &quot;0.0.0.0&quot;)</Condition>
+
+    <Feature Id="DiscordiaFeature" Title="DISCÓRDIA Beta" Level="1">
+      <ComponentRef Id="DiscordiaApplication" />
+      <ComponentRef Id="DiscordiaStartMenuShortcut" />
+      <ComponentRef Id="DiscordiaDesktopShortcut" />
+      <ComponentGroupRef Id="DiscordiaWeb" />
+    </Feature>
+  </Product>
+
+  <Fragment>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="INSTALLFOLDER" Name="DiscordiaBetaApp" />
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="DiscordiaProgramMenuFolder" Name="DISCÓRDIA Beta" />
+      </Directory>
+      <Directory Id="DesktopFolder" />
+    </Directory>
+  </Fragment>
+
+  <Fragment>
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="DiscordiaApplication" Guid="6ABF0720-FDF8-4A91-A393-A8A8C1800956" Win64="yes">
+        <File Id="DiscordiaExe" Source="$(var.BetaDir)\Discordia.exe" Checksum="yes" />
+        <File Id="DiscordiaExeConfig" Source="$(var.BetaDir)\Discordia.exe.config" />
+        <File Id="WebView2Core" Source="$(var.BetaDir)\Microsoft.Web.WebView2.Core.dll" />
+        <File Id="WebView2WinForms" Source="$(var.BetaDir)\Microsoft.Web.WebView2.WinForms.dll" />
+        <File Id="WebView2Loader" Source="$(var.BetaDir)\WebView2Loader.dll" />
+        <File Id="DiscordiaReadme" Source="$(var.BetaDir)\LEIAME.txt" />
+        <RemoveFolder Id="RemoveDiscordiaInstallFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\HonorioWork\DiscordiaBeta" Name="Installed"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="DiscordiaProgramMenuFolder">
+      <Component Id="DiscordiaStartMenuShortcut" Guid="DCB152EA-FE1E-469D-9313-7C35A5E0F4AC">
+        <Shortcut Id="DiscordiaStartMenuLink" Name="DISCÓRDIA Beta" Description="Abrir o aplicativo Discordia"
+                  Target="[INSTALLFOLDER]Discordia.exe" WorkingDirectory="INSTALLFOLDER" Icon="DiscordiaIcon.ico" />
+        <RemoveFolder Id="RemoveDiscordiaProgramMenuFolder" On="uninstall" />
+        <RegistryValue Root="HKCU" Key="Software\HonorioWork\DiscordiaBeta" Name="StartMenuShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+
+    <DirectoryRef Id="DesktopFolder">
+      <Component Id="DiscordiaDesktopShortcut" Guid="AA01EDBD-AFF3-45B2-B0D3-7D9F3B2536D9">
+        <Shortcut Id="DiscordiaDesktopLink" Name="DISCÓRDIA Beta" Description="Abrir o aplicativo Discordia"
+                  Target="[INSTALLFOLDER]Discordia.exe" WorkingDirectory="INSTALLFOLDER" Icon="DiscordiaIcon.ico" />
+        <RegistryValue Root="HKCU" Key="Software\HonorioWork\DiscordiaBeta" Name="DesktopShortcut"
+                       Type="integer" Value="1" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

@@ -23,7 +23,7 @@ async function checkPublished(file, request = fetch) {
  }
  const installed=await home.text();
  const config=installed.match(/const CFG=(\{"URL":"[^"]+","KEY":"[^"]+"\});/);
- if (!config || JSON.parse(config[1]).URL!==supabase.origin || !installed.includes('Roda — teste isolado')) {
+ if (!config || JSON.parse(config[1]).URL!==supabase.origin || !installed.includes('DISCÓRDIA Beta')) {
   throw new Error('A página publicada não está usando o projeto Supabase deste pacote.');
  }
  console.log('Página e manifesto publicados conferem com o pacote local. Autenticação e voz devem ser testadas com as duas contas.');

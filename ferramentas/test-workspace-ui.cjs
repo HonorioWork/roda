@@ -136,7 +136,7 @@ const server = http.createServer(async (req, res) => {
     await page.getByRole('combobox',{name:'Buscar destino'}).fill('configuracoes');
     assert.equal(await page.getByRole('option').count(),1);
     await page.keyboard.press('Enter');
-    assert.equal(await page.getByRole('dialog',{name:'Configurações do Roda'}).isVisible(),true);
+    assert.equal(await page.getByRole('dialog',{name:baseline?'Configurações do Roda':'Configurações da DISCÓRDIA'}).isVisible(),true);
     await page.getByRole('button',{name:'Fechar configurações',exact:true}).click();
     await page.getByRole('button',{name:'Navegação rápida',exact:true}).click();
     await page.getByRole('combobox',{name:'Buscar destino'}).fill('inexistente');
