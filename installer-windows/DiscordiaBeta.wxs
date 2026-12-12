@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="DISCÓRDIA Beta" Language="1046" Codepage="65001" Version="2.0.0" Manufacturer="HonorioWork"
+  <Product Id="*" Name="DISCÓRDIA Beta" Language="1046" Codepage="65001" Version="2.0.1" Manufacturer="HonorioWork"
            UpgradeCode="DE56E90A-6366-495A-9A86-F971135374E8">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64" SummaryCodepage="1252"
              Description="Instala o aplicativo independente Discordia para Windows" />

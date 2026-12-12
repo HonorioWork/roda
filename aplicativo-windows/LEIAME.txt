@@ -7,5 +7,5 @@ bandeja para sair ou ativar o atalho global Ctrl+Shift+F9.
 
 O Beta usa instalação e perfil próprios. O Windows pode exibir aviso
 de editor desconhecido porque o pacote não tem assinatura Authenticode.
-Para atualizar, use o MSI do Beta seguinte. Para desinstalar, escolha
+A edição online instalada verifica atualizações ao abrir. A prévia local pode ser atualizada com um novo MSI. Para desinstalar, escolha
 DISCÓRDIA Beta na lista de aplicativos do Windows.

@@ -48,9 +48,31 @@ const server = http.createServer(async (request, response) => {
       await page.evaluate(() => document.documentElement.classList.add('theme-light'));
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), true, `overflow claro em ${width}px`);
       assert.deepEqual(errors, [], `erros JavaScript em ${width}px`);
+      if (width === 390) {
+        let submission;
+        await page.route(/\/auth\/v1\/signup(?:\?|$)/, async route => {
+          submission = { url: new URL(route.request().url()), body: route.request().postDataJSON() };
+          await route.fulfill({ json: { id: '11111111-1111-4111-8111-111111111111', identities: [] } });
+        });
+        await page.evaluate(() => {
+          const url = new URL(location.href);
+          url.searchParams.set('convite', 'servidor-teste');
+          history.replaceState({}, '', url);
+        });
+        await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
+        assert.equal(await page.locator('#invite-code').count(), 0);
+        await page.locator('#un').fill('Perfil de teste');
+        await page.locator('#em').fill('cadastro@example.invalid');
+        await page.locator('#pw').fill('Senha-ficticia-123');
+        await page.locator('#pw-confirm').fill('Senha-ficticia-123');
+        await page.locator('#auth-submit').click();
+        await page.getByText('Confira seu e-mail para confirmar a conta antes de entrar.').waitFor();
+        assert.equal(submission.body.data.username, 'Perfil de teste');
+        assert.equal(new URL(submission.url.searchParams.get('redirect_to')).searchParams.get('convite'), 'servidor-teste');
+      }
       await page.close();
     }
-    console.log('PASS: login, scripts, temas e seis larguras sem erro ou rolagem horizontal');
+    console.log('PASS: login, cadastro sem convite (simulado), temas e seis larguras sem erro ou rolagem horizontal');
   } finally {
     await browser.close();
     if (server.listening) server.close();

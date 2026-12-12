@@ -139,7 +139,6 @@ main{background:#1a1a1e;min-height:0}header{min-height:55px;padding:10px 20px;bo
   <form id="auth-form">
    <div id="name-field" hidden><label for="un">Como podemos chamar você?</label><input id="un" name="username" placeholder="Seu nome de usuário" autocomplete="nickname" maxlength="40" disabled></div>
    <div id="email-field"><label for="em">E-mail</label><input id="em" name="email" type="email" placeholder="voce@exemplo.com" autocomplete="email" required></div>
-   <div id="invite-field" hidden><label for="invite-code">Convite para a DISCÓRDIA</label><input id="invite-code" name="invite" placeholder="Cole o link ou código do convite" autocomplete="off" maxlength="250" disabled><small id="invite-help">Peça a um amigo no DISCÓRDIA para copiar o convite do servidor.</small></div>
    <div id="code-field" hidden><label for="otp-code">Código recebido</label><input id="otp-code" name="one-time-code" type="text" placeholder="Digite o código do e-mail" inputmode="numeric" autocomplete="one-time-code" minlength="6" maxlength="8" pattern="[0-9]*" disabled><small>Confira também a caixa de spam.</small></div>
    <div id="password-field"><label for="pw" id="password-label">Senha</label><div class="password-wrap"><input id="pw" name="password" type="password" placeholder="Digite sua senha" autocomplete="current-password" required><button type="button" id="show-password" aria-label="Mostrar senha" aria-pressed="false">Mostrar</button></div><small id="password-help" hidden>Use pelo menos 8 caracteres. Evite senhas que você já utiliza.</small></div>
    <div id="confirm-field" hidden><label for="pw-confirm">Confirme sua senha</label><input id="pw-confirm" name="password-confirmation" type="password" placeholder="Digite a senha novamente" autocomplete="new-password" disabled></div>
@@ -150,7 +149,7 @@ main{background:#1a1a1e;min-height:0}header{min-height:55px;padding:10px 20px;bo
   <p class="auth-switch" id="auth-switch">Ainda não tem uma conta? <button type="button" id="switch-mode">Crie a sua</button></p>
   <p class="auth-note" id="auth-note">Se recebeu um convite, entre ou crie sua conta para participar.</p>
   <button type="button" id="install-auth" class="auth-link" style="display:block;width:100%;text-align:center;margin-top:12px">📱 Instalar DISCÓRDIA neste aparelho</button>
-  <a id="windows-download" class="pri public-download" href="downloads/Discordia-Beta-Setup-2.0.0.msi" download>⬇ Baixar DISCÓRDIA para Windows</a>
+  <a id="windows-download" class="pri public-download" href="downloads/Discordia-Beta-Setup-2.0.1.msi" download>⬇ Baixar DISCÓRDIA para Windows</a>
   <a class="download-more" href="downloads/">Downloads e instalação sem login</a>
  </div>
 </section>
@@ -243,7 +242,6 @@ function setAuthMode(mode){
  $('#tab-login').setAttribute('aria-pressed',String(mode==='login'));$('#tab-signup').setAttribute('aria-pressed',String(signup));
  $('#name-field').hidden=!signup;$('#un').disabled=!signup;$('#un').required=signup;
  $('#email-field').hidden=recovery;$('#em').disabled=recovery||otp;
- $('#invite-field').hidden=!signup;$('#invite-code').disabled=!signup;$('#invite-code').required=signup;if(signup&&!$('#invite-code').value){$('#invite-code').value=new URLSearchParams(location.search).get('convite')||''}
  $('#code-field').hidden=!otp;$('#otp-code').disabled=!otp;$('#otp-code').required=otp;if(!otp)$('#otp-code').value='';
  $('#password-field').hidden=reset||otp;$('#pw').disabled=reset||otp;$('#pw').required=!(reset||otp);
  $('#pw').minLength=signup||recovery?8:1;$('#pw').autocomplete=signup||recovery?'new-password':'current-password';
@@ -260,8 +258,6 @@ $('#tab-login').onclick=()=>setAuthMode('login');$('#tab-signup').onclick=()=>se
 $('#show-password').onclick=()=>{const show=$('#pw').type==='password';$('#pw').type=show?'text':'password';$('#pw-confirm').type=show?'text':'password';$('#show-password').textContent=show?'Ocultar':'Mostrar';$('#show-password').setAttribute('aria-label',show?'Ocultar senha':'Mostrar senha');$('#show-password').setAttribute('aria-pressed',String(show))};
 function friendlyAuthError(error){
  const text=error?.message||'',code=error?.code||'';
- if(code==='invalid_invite')return 'Convite inválido. Cole o link completo enviado por um amigo da DISCÓRDIA.';
- if(code==='invite_rate_limit')return 'Este convite atingiu o limite temporário. Peça outro convite ou aguarde uma hora.';
  if(code==='email_exists')return 'Este e-mail já tem uma conta. Volte para entrar ou recupere sua senha.';
  if(code==='invalid_email')return 'Digite um endereço de e-mail válido.';
  if(code==='invalid_username')return 'O nome precisa ter entre 1 e 40 caracteres.';
@@ -280,23 +276,11 @@ function friendlyAuthError(error){
  if(/password/i.test(text))return 'A senha não atende aos requisitos. Use uma senha maior, com letras, números e símbolos.';
  return 'Não foi possível concluir. Verifique sua conexão e tente novamente.';
 }
-function inviteCodeFrom(value){
- const raw=String(value||'').trim();if(!raw)return '';
- try{const url=new URL(raw);return (url.searchParams.get('convite')||'').trim().toLowerCase()}catch{}
- try{return decodeURIComponent(raw.split('convite=').pop().split('&')[0]).trim().toLowerCase()}catch{return raw.toLowerCase()}
-}
-async function signupByInvite(email,password,username,inviteCode){
- const result=await fetch(CFG.URL+'/functions/v1/invite-signup',{method:'POST',headers:{'Content-Type':'application/json','apikey':CFG.KEY,'Authorization':'Bearer '+CFG.KEY},body:JSON.stringify({email,password,username,inviteCode})});
- const payload=await result.json().catch(()=>({}));
- if(!result.ok){const error=new Error(payload?.code||'signup_failed');error.code=payload?.code||'signup_failed';throw error}
- const{error}=await sb.auth.signInWithPassword({email,password});if(error)throw error
-}
 $('#auth-form').onsubmit=async event=>{
  event.preventDefault();if(authBusy)return;authFeedback('');
  const mode=authMode,email=(mode==='otp'?resetEmail:$('#em').value).trim(),password=$('#pw').value,token=$('#otp-code').value.trim();
  if((mode==='signup'||mode==='recovery')&&password!==$('#pw-confirm').value)return authFeedback('As senhas não são iguais. Digite a mesma senha nos dois campos.');
  if(mode==='signup'&&!$('#un').value.trim())return authFeedback('Digite seu nome de usuário.');
- if(mode==='signup'&&!inviteCodeFrom($('#invite-code').value))return authFeedback('Cole o convite enviado por um amigo da DISCÓRDIA.');
  if(mode==='otp'&&!/^\d{6,8}$/.test(token))return authFeedback('Digite o código numérico recebido por e-mail.');
  authBusy=true;$('#auth-form').setAttribute('aria-busy','true');$('#auth-submit').disabled=true;$('#auth-submit').textContent='Aguarde…';
  for(const button of document.querySelectorAll('#auth-tabs button,#bfg,#auth-switch button'))button.disabled=true;
@@ -304,7 +288,11 @@ $('#auth-form').onsubmit=async event=>{
  try{
   if(mode==='login'){const{error}=await sb.auth.signInWithPassword({email,password});if(error)throw error}
   if(mode==='signup'){
-   await signupByInvite(email,password,$('#un').value.trim(),inviteCodeFrom($('#invite-code').value));
+   const redirect=new URL(location.pathname,location.origin);
+   const invite=new URLSearchParams(location.search).get('convite');if(invite)redirect.searchParams.set('convite',invite);
+   const {data,error}=await sb.auth.signUp({email,password,options:{data:{username:$('#un').value.trim()},emailRedirectTo:redirect.href}});
+   if(error)throw error;
+   if(!data.session){nextMode='login';message='Confira seu e-mail para confirmar a conta antes de entrar.';success=true}
   }
   if(mode==='reset'){const{error}=await sb.auth.resetPasswordForEmail(email);if(error)throw error;resetEmail=email;nextMode='otp';message='Confira seu e-mail e digite o código recebido.';success=true}
   if(mode==='otp'){recovering=true;const{error}=await sb.auth.verifyOtp({email,token,type:'recovery'});if(error){recovering=false;throw error}nextMode='recovery';message='Código confirmado. Agora escolha sua nova senha.';success=true}
@@ -3287,12 +3275,12 @@ function syncAppViewport(){
 syncAppViewport();addEventListener('resize',syncAppViewport,{passive:true});window.visualViewport?.addEventListener('resize',syncAppViewport,{passive:true});
 let installEvent=null;const installButton=$('#install-app'),installAuth=$('#install-auth'),windowsDownload=$('#windows-download');
 const androidDevice=/Android/i.test(navigator.userAgent),windowsDevice=/Windows/i.test(navigator.userAgent),installedApp=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
-const downloadWindows=()=>location.assign('downloads/Discordia-Beta-Setup-2.0.0.msi');
+const downloadWindows=()=>location.assign('downloads/Discordia-Beta-Setup-2.0.1.msi');
 const versionAtLeast=(current,required)=>{const a=String(current).split('.').map(Number),b=String(required).split('.').map(Number);for(let i=0;i<Math.max(a.length,b.length);i++){if((a[i]||0)>(b[i]||0))return true;if((a[i]||0)<(b[i]||0))return false}return true};
 function offerNativeUpdate(){
- if(!nativeWindows||!nativeVersion||versionAtLeast(nativeVersion,'1.4.1')||document.querySelector('#native-update'))return;
+ if(!nativeWindows||!nativeVersion||versionAtLeast(nativeVersion,'2.0.1')||document.querySelector('#native-update'))return;
  const m=el('div',{id:'modal'}),card=el('div',{id:'native-update',className:'card'}),later=()=>m.remove();
- card.append(el('h3',{textContent:'Atualização necessária',style:'margin:0'}),el('p',{textContent:'Instale a versão 1.4.1 para receber avisos do Windows e corrigir o redimensionamento. As próximas atualizações continuarão automáticas.',style:'color:var(--mut);line-height:1.6'}),el('div',{style:'display:flex;gap:8px;justify-content:flex-end'},el('button',{textContent:'Depois',onclick:later}),el('button',{className:'pri',textContent:'Atualizar agora',onclick:downloadWindows})));
+ card.append(el('h3',{textContent:'Atualização necessária',style:'margin:0'}),el('p',{textContent:'Instale o DISCÓRDIA Beta 2.0.1. A partir dessa versão, o aplicativo verifica e instala atualizações ao abrir.',style:'color:var(--mut);line-height:1.6'}),el('div',{style:'display:flex;gap:8px;justify-content:flex-end'},el('button',{textContent:'Depois',onclick:later}),el('button',{className:'pri',textContent:'Atualizar agora',onclick:downloadWindows})));
  m.append(card);document.body.append(m)
 }
 if(nativeWindows){installAuth.hidden=true;windowsDownload.hidden=true;installButton.hidden=true}else if(androidDevice){installAuth.textContent='📱 Instalar DISCÓRDIA no Android';windowsDownload.hidden=true}else if(windowsDevice){installAuth.textContent='⬇ Baixar programa para Windows';installButton.textContent='⬇ Baixar programa para Windows'}else installAuth.textContent='⬇ Instalar DISCÓRDIA como aplicativo';

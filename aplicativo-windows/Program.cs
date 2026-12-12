@@ -4,6 +4,14 @@ using System.Drawing;
 using System.IO;
 using System.Media;
 using System.Net;
+#if DISCORDIA_ONLINE
+using System.Collections.Generic;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+#endif
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
@@ -12,8 +20,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: System.Reflection.AssemblyTitle("DISCÓRDIA")]
 [assembly: System.Reflection.AssemblyProduct("DISCÓRDIA")]
 [assembly: System.Reflection.AssemblyCompany("HonorioWork")]
-[assembly: System.Reflection.AssemblyVersion("2.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.0.0.0")]
+[assembly: System.Reflection.AssemblyVersion("2.0.1.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.0.1.0")]
 
 namespace RodaWindows
 {
@@ -31,7 +39,7 @@ namespace RodaWindows
 
     internal sealed class RodaWindow : Form
     {
-        private const string CurrentVersion = "2.0.0";
+        private const string CurrentVersion = "2.0.1";
         private const string AppName = "DISCÓRDIA Beta";
         private const string PreviewOrigin = "https://discordia.local";
 #if DISCORDIA_ONLINE
@@ -208,6 +216,10 @@ namespace RodaWindows
             try
             {
                 startupStatus.Text = "Abrindo a DISCÓRDIA…";
+#if DISCORDIA_ONLINE
+                if (await TryInstallUpdateAsync()) return;
+                if (IsDisposed || Disposing) return;
+#endif
 
                 string dataFolder = Path.Combine(
                     Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -296,6 +308,91 @@ namespace RodaWindows
                 ShowFailure("Não foi possível abrir a DISCÓRDIA. Confira a conexão com a internet e tente novamente.");
             }
         }
+
+#if DISCORDIA_ONLINE
+        private async Task<bool> TryInstallUpdateAsync()
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string installed = Path.Combine(local, "DiscordiaBetaApp", "Discordia.exe");
+            string profile = Path.Combine(local, "DiscordiaBeta");
+            if (!string.Equals(Application.ExecutablePath, installed, StringComparison.OrdinalIgnoreCase) ||
+                File.Exists(Path.Combine(profile, "beta-origin.txt"))) return false;
+
+            string stagedFile = null;
+            bool launched = false;
+            try
+            {
+                string updates = Path.Combine(profile, "Updates");
+                Directory.CreateDirectory(updates);
+                using (File.Open(Path.Combine(updates, "update.lock"), FileMode.OpenOrCreate, FileAccess.Write, FileShare.None))
+                using (var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }))
+                {
+                    client.Timeout = TimeSpan.FromSeconds(3);
+                    client.MaxResponseContentBufferSize = 4096;
+                    client.DefaultRequestHeaders.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoCache = true };
+                    string json = await client.GetStringAsync(DefaultAppSite + "/updates/discordia-windows.json?t=" + DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+                    var release = new JavaScriptSerializer().Deserialize<Dictionary<string, string>>(json);
+                    string versionText, expectedHash;
+                    Version available;
+                    if (release == null || !release.TryGetValue("version", out versionText) ||
+                        !Regex.IsMatch(versionText, @"\A\d{1,3}\.\d{1,3}\.\d{1,5}\z") ||
+                        !Version.TryParse(versionText, out available) || available <= new Version(CurrentVersion) ||
+                        !release.TryGetValue("sha256", out expectedHash) ||
+                        !Regex.IsMatch(expectedHash, @"\A[a-fA-F0-9]{64}\z")) return false;
+
+                    string attempt = Path.Combine(updates, "attempt-" + versionText + ".txt");
+                    if (File.Exists(attempt) && File.GetLastWriteTimeUtc(attempt) > DateTime.UtcNow.AddHours(-6))
+                        return false;
+
+                    startupStatus.Text = "Baixando a atualização " + versionText + "…";
+                    string filename = "Discordia-Beta-Setup-" + versionText + ".msi";
+                    byte[] package;
+                    using (var download = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }))
+                    {
+                        download.Timeout = TimeSpan.FromSeconds(20);
+                        download.MaxResponseContentBufferSize = 32 * 1024 * 1024;
+                        package = await download.GetByteArrayAsync(DefaultAppSite + "/downloads/" + filename);
+                    }
+                    using (SHA256 sha = SHA256.Create())
+                    {
+                        string actual = BitConverter.ToString(sha.ComputeHash(package)).Replace("-", "");
+                        if (!string.Equals(actual, expectedHash, StringComparison.OrdinalIgnoreCase)) return false;
+                    }
+                    if (IsDisposed || Disposing) return false;
+
+                    stagedFile = Path.Combine(updates, Guid.NewGuid().ToString("N") + ".msi");
+                    File.WriteAllBytes(stagedFile, package);
+                    File.WriteAllText(attempt, DateTime.UtcNow.ToString("O"));
+                    using (Process installer = Process.Start(new ProcessStartInfo
+                    {
+                        FileName = Path.Combine(Environment.SystemDirectory, "msiexec.exe"),
+                        Arguments = "/i \"" + stagedFile + "\" /passive /norestart",
+                        UseShellExecute = true
+                    }))
+                    {
+                        launched = installer != null;
+                    }
+                    if (launched)
+                    {
+                        allowExit = true;
+                        Close();
+                        return true;
+                    }
+                }
+            }
+            catch (Exception)
+            {
+                // Network or installer failure must allow the current version to open.
+            }
+            finally
+            {
+                if (!launched && stagedFile != null)
+                    try { File.Delete(stagedFile); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                if (!IsDisposed && !Disposing) startupStatus.Text = "Abrindo a DISCÓRDIA…";
+            }
+            return false;
+        }
+#endif
 
         private static string ReadBetaOrigin()
         {

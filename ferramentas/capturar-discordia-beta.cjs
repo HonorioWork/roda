@@ -30,7 +30,8 @@ async function main() {
     assert.equal(await page.title(), 'DISCÓRDIA');
     await capture('01-login');
     await page.getByRole('button', { name: 'Criar conta', exact: true }).click();
-    await page.locator('#invite-code').waitFor();
+    await page.locator('#un').waitFor();
+    assert.equal(await page.locator('#invite-code').count(),0);
 
     await page.goto(base);
     await page.locator('.community-chat #mmsg-9').waitFor();

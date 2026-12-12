@@ -1,12 +1,12 @@
-# DISCÓRDIA Beta 2.0.0
+# DISCÓRDIA Beta 2.0.1
 
 Protótipo funcional local de comunidades, chat, amigos, DMs, perfil, ajustes e chamadas, com dados fictícios e mídia sintética. O Beta hospedado usa os mesmos fluxos com Supabase e LiveKit isolados. O nome DISCÓRDIA é provisório.
 
 ## Abrir e instalar
 
-- Windows x64 com [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Execute `Discordia-Beta-Setup-2.0.0.msi` e abra **DISCÓRDIA Beta** pelo menu Iniciar ou pela área de trabalho. O instalador é por usuário e sem assinatura digital. O ZIP inclui também a pasta `windows` para execução portátil. Mantenha os arquivos da pasta junto de `Discordia.exe`.
+- Windows x64 com [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/). Execute `Discordia-Beta-Setup-2.0.1.msi` e abra **DISCÓRDIA Beta** pelo menu Iniciar ou pela área de trabalho. O instalador é por usuário e sem assinatura digital. O ZIP inclui também a pasta `windows` para execução portátil. Mantenha os arquivos da pasta junto de `Discordia.exe`.
 - Versão web local. Extraia o ZIP, execute `node abrir.cjs` e abra [a prévia local](http://127.0.0.1:41739/). A rota `/?login` abre a tela de entrada. As capturas no ZIP têm dados fictícios e foram feitas no Edge.
-- O Beta Windows tem instalação e perfil separados da versão anterior. Para atualizar, feche o aplicativo pela bandeja e execute um MSI Beta de versão superior. Para desinstalar, use **Configurações → Aplicativos instalados**. O perfil Beta em `%LOCALAPPDATA%\DiscordiaBeta` pode ser guardado para reinstalação. Para preservar sua conta e dados do RODA, mantenha a instalação e o perfil antigos. A sessão depende da origem e do projeto de autenticação.
+- O Beta Windows tem instalação e perfil separados da versão anterior. Instale o MSI 2.0.1 uma vez para ativar as atualizações automáticas. A edição online instalada verifica versões novas na abertura, antes de conectar chamadas. Para desinstalar, use **Configurações → Aplicativos instalados**. O perfil Beta em `%LOCALAPPDATA%\DiscordiaBeta` pode ser guardado para reinstalação. Para preservar sua conta e dados do RODA, mantenha a instalação e o perfil antigos. A sessão depende da origem e do projeto de autenticação.
 - Após ativar a origem HTTPS isolada, grave apenas essa origem em `%LOCALAPPDATA%\DiscordiaBeta\beta-origin.txt` com o aplicativo fechado. Remova esse arquivo para voltar à demonstração. No Android, iPhone e desktop, abra a mesma origem pelo navegador. A instalação pela tela inicial é uma PWA. Captura de tela com áudio, segundo plano e PiP dependem do navegador e do sistema.
 
 ## Versão online
