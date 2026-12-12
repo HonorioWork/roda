@@ -648,12 +648,15 @@ function drawSrvs(){
 }
 let serverCategories=[],categoriesReady=false;
 async function loadChannelStructure(serverId){
- const list=()=>sb.from('channels').select('*').eq('server_id',serverId).order('position').order('name');
  const [channels,categories]=await Promise.all([
   sb.from('channels').select('*,category_probe:category_id').eq('server_id',serverId).order('position').order('name'),
   sb.from('categories').select('id,name,position').eq('server_id',serverId).order('position').order('name')
  ]);
- if(channels.error&&['42703','PGRST204'].includes(channels.error.code))return {channels:await list(),categories:[],ready:false};
+ if(channels.error&&['42703','PGRST204'].includes(channels.error.code)){
+  const legacy=await sb.from('channels').select('*').eq('server_id',serverId).order('name');
+  if(legacy.data)legacy.data.sort((a,b)=>(a.position??0)-(b.position??0));
+  return {channels:legacy,categories:[],ready:false};
+ }
  return {channels,categories:categories.data||[],ready:!channels.error&&!categories.error};
 }
 async function pickSrv(s){stopSocial();viewMode='server';const attempt=++serverAttempt;parkVoice();srv=s;serverCategories=[];categoriesReady=false;drawSrvs();

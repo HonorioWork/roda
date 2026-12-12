@@ -1093,6 +1093,10 @@ const server = http.createServer(async (req, res) => {
         if(params.get('select')?.includes('category_probe')){
           await route.fulfill({status:400,json:{code:'42703',message:'column category_id does not exist'}});return;
         }
+        if(params.get('order')?.includes('position')){
+          await route.fulfill({status:400,json:{code:'42703',message:'column channels.position does not exist'}});return;
+        }
+        assert.equal(params.get('order'),'name.asc');
         await route.fulfill({json:[{id:'geral-movel',name:'móvel',kind:'text'}]});
       });
       await page.route('**/rest/v1/categories?*',route=>route.fulfill({json:[]}));
