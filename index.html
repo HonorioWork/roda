@@ -1878,7 +1878,7 @@ async function join(c){
  if(!window.isSecureContext)return note('Abra o site por HTTPS ou localhost para usar o microfone.');
  const L=LivekitClient,attempt=++voiceAttempt;joining=true;voiceChannel=c;voiceServer=c.private?{id:'private',name:'Chamada privada'}:srv;voiceStage=$('#view .voice-screen');updateVoiceDock();
  const button=$('#tiles .pri');if(button){button.disabled=true;button.textContent='Conectando…'}
- note('Conectando…');let current;
+ note('Conectando…');let current,connected=false;
  try{
   const{data,error}=await sb.functions.invoke('lk-token',{body:c.private?{peer_id:c.peer.id}:{channel_id:c.id}});
   if(attempt!==voiceAttempt)return;
@@ -1893,9 +1893,14 @@ async function join(c){
   if(R.ConnectionQualityChanged)current.on(R.ConnectionQualityChanged,(_,participant)=>{if(room===current&&participant===current.localParticipant)updateCallQuality()});
   current.on(R.DataReceived,(bytes,participant,_,topic)=>callSoundboard.receive(current,bytes,participant,topic));
   current.on(R.Reconnecting,()=>{if(room===current){releasePushToTalk(true);note('Reconectando…')}}).on(R.Reconnected,()=>{if(room===current){mobileCallNeedsReconnect=false;void syncMicrophoneGate(current.localParticipant);note('Voz conectada')}}).on(R.AudioPlaybackStatusChanged,()=>{if(room===current)draw()}).on(R.Disconnected,()=>{
-   if(room!==current)return;if(mobileCallDevice()&&(document.hidden||mobileCallBackgrounded||mobileRecoveryBusy)){mobileCallNeedsReconnect=true;return}leaveVoice();if(ch?.id===c.id){voiceView(c);note('Você saiu da sala de voz.')}
+   if(room!==current||!connected)return;if(mobileCallDevice()&&(document.hidden||mobileCallBackgrounded||mobileRecoveryBusy)){mobileCallNeedsReconnect=true;return}leaveVoice();if(ch?.id===c.id){voiceView(c);note('Você saiu da sala de voz.')}
   });
-  try{await current.connect(data.url,data.token)}catch{throw new Error('Não foi possível conectar ao LiveKit. Verifique se o servidor está ligado e se o endereço e as portas estão configurados.')}
+  try{await current.connect(data.url,data.token);connected=true}catch(error){
+   const reason=error?.reason,types=L.ConnectionErrorReason;
+   const denied=types&&reason!=null&&reason===types.NotAllowed;
+   const message=denied?'O servidor de voz recusou a conexão. Tente novamente para obter uma autorização nova.':'O transporte de voz não completou a conexão. Tente novamente. Se persistir, verifique a conexão de mídia do servidor de voz.';
+   throw new Error(message);
+  }
   if(attempt!==voiceAttempt||room!==current){try{await current.disconnect?.()}catch{}return}
   note('Voz conectada');beginCallServices();
   try{await current.startAudio()}catch{toast('Clique em Ativar áudio para ouvir a sala.')}
