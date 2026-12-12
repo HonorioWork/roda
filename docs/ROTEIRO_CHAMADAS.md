@@ -67,3 +67,7 @@ No computador, escolha a tecla V, B ou T em **Voz e vídeo**. Com o microfone j�
 - [ ] Registrar o commit candidato e obter autorização específica para publicar ou migrar produção.
 
 Anote a versão do RODA, sistema e navegador de cada aparelho, o número do passo e o que cada conta viu ou ouviu. Marque cada passo como **passou**, **falhou** ou **indisponível na plataforma**. Evite incluir senhas, telas privadas ou tokens nas capturas.
+
+### Validação comparativa do desktop
+
+Execute a mesma sessão isolada no Windows 2.0.2 e na candidata Tauri. Verifique X, minimizar, restaurar, bandeja e saída explícita. Ative o PTT da chamada e o atalho na bandeja. Confirme que a soltura em outro aplicativo silencia a faixa, inclusive após trocar de janela. Compare a transmissão principal, PiP, compartilhamento estéreo e som de retorno. Registre resultados com dois dispositivos, separadamente das capturas sintéticas.

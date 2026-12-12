@@ -114,13 +114,14 @@ fn main() {
                 .visible(!start_hidden)
                 .initialization_script("window.discordiaTauri = true;")
                 .on_navigation(|url| matches!((url.scheme(), url.host_str()),
-                    ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost")))
+                    ("tauri", Some("localhost")) | ("http" | "https", Some("tauri.localhost"))))
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .build()?;
             #[cfg(target_os = "windows")]
             set_caption(&window);
 
             let show = MenuItem::with_id(app, "show", "Abrir DISCÓRDIA", true, None::<&str>)?;
+            let mute = MenuItem::with_id(app, "mute", "Silenciar microfone da chamada", true, None::<&str>)?;
             let close = CheckMenuItem::with_id(app, "close", "Fechar na bandeja", true, close_default, None::<&str>)?;
             let minimize = CheckMenuItem::with_id(app, "minimize", "Minimizar na bandeja", true, minimize_default, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Sair da versão experimental", true, None::<&str>)?;
@@ -128,11 +129,13 @@ fn main() {
             let autostart = CheckMenuItem::with_id(app, "autostart", "Abrir minimizado com o Windows", true,
                 app.autolaunch().is_enabled().unwrap_or(false), None::<&str>)?;
             #[cfg(target_os = "windows")]
-            let talk = CheckMenuItem::with_id(app, "ptt", "Aperte para falar global (Ctrl+Alt+V)", true, false, None::<&str>)?;
+            let talk_v = CheckMenuItem::with_id(app, "ptt-v", "Aperte para falar global (Ctrl+Alt+V)", true, false, None::<&str>)?;
             #[cfg(target_os = "windows")]
-            let menu = Menu::with_items(app, &[&show, &close, &minimize, &autostart, &talk, &quit])?;
+            let talk_b = CheckMenuItem::with_id(app, "ptt-b", "Aperte para falar global (Ctrl+Alt+B)", true, false, None::<&str>)?;
+            #[cfg(target_os = "windows")]
+            let menu = Menu::with_items(app, &[&show, &mute, &close, &minimize, &autostart, &talk_v, &talk_b, &quit])?;
             #[cfg(not(target_os = "windows"))]
-            let menu = Menu::with_items(app, &[&show, &close, &minimize, &quit])?;
+            let menu = Menu::with_items(app, &[&show, &mute, &close, &minimize, &quit])?;
 
             #[cfg(target_os = "windows")]
             let _ = app.global_shortcut().on_shortcut("Ctrl+Shift+F9", |app, _, event| {
@@ -153,6 +156,7 @@ fn main() {
                     let Some(window) = app.get_webview_window("main") else { return };
                     match event.id().as_ref() {
                         "show" => restore(&window),
+                        "mute" => { let _ = window.eval("window.dispatchEvent(new Event('discordia-native-mute'))"); }
                         "quit" => app.exit(0),
                         "close" | "minimize" => {
                             let state = app.state::<DesktopState>();
@@ -174,11 +178,17 @@ fn main() {
                             if result.is_err() { let _ = autostart.set_checked(service.is_enabled().unwrap_or(false)); }
                         }
                         #[cfg(target_os = "windows")]
-                        "ptt" => {
-                            let desired = talk.is_checked().unwrap_or(false);
+                        "ptt-v" | "ptt-b" => {
+                            let use_v = event.id().as_ref() == "ptt-v";
+                            let (selected, other, binding, previous) = if use_v {
+                                (&talk_v, &talk_b, "Ctrl+Alt+V", "Ctrl+Alt+B")
+                            } else {
+                                (&talk_b, &talk_v, "Ctrl+Alt+B", "Ctrl+Alt+V")
+                            };
+                            let desired = selected.is_checked().unwrap_or(false);
                             let shortcut = app.global_shortcut();
                             let result = if desired {
-                                shortcut.on_shortcut("Ctrl+Alt+V", |app, _, event| {
+                                shortcut.on_shortcut(binding, |app, _, event| {
                                     if let Some(window) = app.get_webview_window("main") {
                                         let pressed = event.state() == ShortcutState::Pressed;
                                         let _ = window.eval(format!(
@@ -188,9 +198,19 @@ fn main() {
                                 })
                             } else {
                                 let _ = window.eval("window.dispatchEvent(new CustomEvent('discordia-global-talk', {detail:false}))");
-                                shortcut.unregister("Ctrl+Alt+V")
+                                shortcut.unregister(binding)
                             };
-                            if result.is_err() { let _ = talk.set_checked(!desired); }
+                            if result.is_err() {
+                                let _ = selected.set_checked(!desired);
+                            } else if desired && other.is_checked().unwrap_or(false) {
+                                let _ = window.eval("window.dispatchEvent(new CustomEvent('discordia-global-talk', {detail:false}))");
+                                if shortcut.unregister(previous).is_ok() {
+                                    let _ = other.set_checked(false);
+                                } else {
+                                    let _ = shortcut.unregister(binding);
+                                    let _ = selected.set_checked(false);
+                                }
+                            }
                         }
                         _ => {}
                     }

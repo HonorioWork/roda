@@ -3,7 +3,7 @@ const fs = require('node:fs/promises');
 const { once } = require('node:events');
 const path = require('node:path');
 const { chromium } = require(process.env.DISCORDIA_PLAYWRIGHT || 'playwright');
-const packageDir = path.resolve(__dirname, '../bin/discordia-beta-local');
+const packageDir = path.resolve(process.env.DISCORDIA_PREVIEW_DIR || path.join(__dirname, '../bin/discordia-beta-local'));
 const server = require(path.join(packageDir, 'abrir.cjs'));
 
 async function main() {
@@ -23,7 +23,13 @@ async function main() {
     });
     const base = 'http://127.0.0.1:41739/';
     const nav = page.getByRole('navigation', { name: 'Telas de demonstração' });
-    const capture = filename => page.screenshot({ path: path.join(captures, filename+'.png'), animations: 'disabled' });
+    const representative = process.argv.includes('--representativas');
+    const selected = new Set(['02-comunidade', '05-transmissao-sintetica', '07-mobile']);
+    const capture = filename => {
+      if (!representative || selected.has(filename)) {
+        return page.screenshot({ path: path.join(captures, filename+'.png'), animations: 'disabled' });
+      }
+    };
 
     await page.goto(base+'?login');
     await page.locator('#auth').waitFor();
@@ -61,7 +67,7 @@ async function main() {
     await capture('07-mobile');
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
-    console.log('PASS: oito capturas em Edge, sem rede externa ou erros JavaScript.');
+    console.log('PASS: capturas em Edge, sem rede externa ou erros JavaScript.');
   } finally { await browser.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(() => server.close());

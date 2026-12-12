@@ -16,8 +16,8 @@ function endpoint(value, allowedProtocol = 'https:') {
   return url;
 }
 
-async function http(url, headers = {}) {
-  const result = await fetch(url, { headers, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT) });
+async function http(url, headers = {}, method = 'GET') {
+  const result = await fetch(url, { headers, method, redirect: 'error', signal: AbortSignal.timeout(TIMEOUT) });
   if (result.ok) {
     await result.body?.cancel();
     return { ok: true, status: result.status };
@@ -104,7 +104,7 @@ async function run(env = process.env, probes = { http, signaling, stun }) {
   tls.protocol = 'https:';
   const checks = [
     ['Hospedagem HTTPS', () => probes.http(site)],
-    ['Supabase API', () => probes.http(new URL('/rest/v1/', supabase), headers)],
+    ['Supabase API (HEAD)', () => probes.http(new URL('/rest/v1/servers?select=id&limit=0', supabase), headers, 'HEAD')],
     ['Supabase banco (SELECT sem registros)', () => probes.http(new URL('/rest/v1/servers?select=id&limit=0', supabase), headers)],
     ['Supabase Auth (configuração pública)', () => probes.http(new URL('/auth/v1/settings', supabase), headers)],
     ['LiveKit HTTPS', () => probes.http(tls)],

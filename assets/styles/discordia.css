@@ -24,3 +24,13 @@
   #app .dm-head .dm-peer {min-width:0}
   .settings-dialog.app-settings .settings-nav {border-inline-end:0;border-bottom:1px solid var(--by-edge)}
 }
+
+.discordia-lite :is(.brand-bar,.voice-dock,.settings-card,.auth-panel) {
+  backdrop-filter:none;
+  box-shadow:none;
+}
+
+.discordia-lite :is(.brand-bar,.voice-dock,.settings-card,.server-folder,.profile-card) {
+  animation:none;
+  transition:none;
+}

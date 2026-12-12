@@ -125,7 +125,7 @@ main{background:#1a1a1e;min-height:0}header{min-height:55px;padding:10px 20px;bo
 .profile-trigger:hover{background:transparent;text-decoration:underline;text-underline-offset:.22em}
 .member-copy .profile-trigger{font-size:var(--font-sm)}
 #peer-profile .peer-profile-identity,#peer-profile .peer-profile-about{width:100%;text-align:start;overflow-wrap:anywhere}
-</style><link rel="stylesheet" href="assets/styles/theme-roda-yellow.css?v=52"><link rel="stylesheet" href="assets/styles/black-yellow.css?v=3"><link rel="stylesheet" href="assets/styles/community.css?v=1"><link rel="stylesheet" href="assets/styles/discordia.css?v=1"></head><body>
+</style><link rel="stylesheet" href="assets/styles/theme-roda-yellow.css?v=52"><link rel="stylesheet" href="assets/styles/black-yellow.css?v=3"><link rel="stylesheet" href="assets/styles/community.css?v=1"><link rel="stylesheet" href="assets/styles/discordia.css?v=2"></head><body>
 <button id="install-app" class="pri" hidden style="position:fixed;right:18px;bottom:18px;z-index:40;box-shadow:0 8px 28px #0008">⬇ Instalar DISCÓRDIA</button>
 <section id="auth" aria-label="Acesso à DISCÓRDIA">
  <div class="auth-intro">
@@ -1648,17 +1648,23 @@ addEventListener('keydown',event=>{
  event.preventDefault();beginPushToTalk(event.code);
 });
 if(typeof experimentalTauri!=='undefined'&&experimentalTauri){
- let talkTimeout;
+ let talkTimeout,nativeTalkHeld=false;
  addEventListener('discordia-global-talk',event=>{
   if(event.detail===false){
-   clearTimeout(talkTimeout);
+   nativeTalkHeld=false;clearTimeout(talkTimeout);
    if(pushToTalk?.key==='native-global')releasePushToTalk();
    return;
   }
-  if(event.detail!==true||!pushToTalk||pushToTalk.key||document.querySelector('dialog[open]')||
+  if(event.detail!==true||nativeTalkHeld)return;
+  nativeTalkHeld=true;
+  if(!pushToTalk||pushToTalk.key||document.querySelector('dialog[open]')||
      (!document.hidden&&document.hasFocus()&&talkInputBlocked(document.activeElement)))return;
   beginPushToTalk('native-global');
   talkTimeout=setTimeout(()=>{if(pushToTalk?.key==='native-global')releasePushToTalk()},30_000);
+ });
+ addEventListener('discordia-native-mute',()=>{
+  const participant=room?.localParticipant;
+  if(participant)void setCallMicrophone(participant,false).catch(()=>toast('Não foi possível silenciar o microfone.'));
  });
  addEventListener('discordia-native-visibility',event=>{
   if(typeof event.detail==='boolean'){
@@ -2309,7 +2315,7 @@ function draw(){
 }
 // Preferências sincronizadas da conta e preferências locais de dispositivos.
 const SETTINGS_VERSION=1;
-const DEFAULT_SETTINGS={appearance:{theme:'dark',compact:false,fontSize:14,highContrast:false,reduceMotion:false,showAvatars:true},voice:{talkKey:'KeyV',manualSensitivity:false,inputThreshold:-45,outputVolume:1,callSounds:true,screenResolution:'1080',screenFps:30,shareAudio:true,noiseSuppression:true,echoCancellation:true,autoGainControl:true,mirrorCamera:true,cameraFilter:'none'},notifications:{desktop:true,calls:true,messages:true,voice:true},privacy:{explicitFilter:true,dmPolicy:'friends',friendPolicy:'everyone',linkPreview:true,confirmExternal:true},presence:{status:'online',customStatus:'',expires:'never'},navigation:{serverOrder:[],serverGroups:[],collapsedCategories:[],favorites:[],lastChannels:{}}};
+const DEFAULT_SETTINGS={appearance:{theme:'dark',compact:false,fontSize:14,highContrast:false,lite:false,reduceMotion:false,showAvatars:true},voice:{talkKey:'KeyV',manualSensitivity:false,inputThreshold:-45,outputVolume:1,callSounds:true,screenResolution:'1080',screenFps:30,shareAudio:true,noiseSuppression:true,echoCancellation:true,autoGainControl:true,mirrorCamera:true,cameraFilter:'none'},notifications:{desktop:true,calls:true,messages:true,voice:true},privacy:{explicitFilter:true,dmPolicy:'friends',friendPolicy:'everyone',linkPreview:true,confirmExternal:true},presence:{status:'online',customStatus:'',expires:'never'},navigation:{serverOrder:[],serverGroups:[],collapsedCategories:[],favorites:[],lastChannels:{}}};
 const copyValue=value=>JSON.parse(JSON.stringify(value));
 const mergeSettings=value=>Object.fromEntries(Object.entries(DEFAULT_SETTINGS).map(([group,defaults])=>[group,{...defaults,...(value?.[group]||{})}]));
 let userSettings=mergeSettings(),settingsAvailable=true,outputVolume=1,callSounds=true,screenResolution='1080',screenFps=30;
@@ -2317,7 +2323,7 @@ let devicePreferences={input:'',output:'',camera:'',facingMode:'user'};
 try{devicePreferences={input:'',output:'',camera:'',facingMode:'user',...JSON.parse(localStorage.getItem('roda-devices')||'{}')};vol=JSON.parse(localStorage.getItem('roda-participant-volumes')||'{}');userSettings.appearance.compact=localStorage.getItem('roda-compact')==='true';userSettings.voice.outputVolume=Math.min(1,Math.max(0,Number(localStorage.getItem('roda-output')??1)));userSettings.voice.callSounds=localStorage.getItem('roda-call-sounds')!=='false'}catch{}
 function applySettings(){
  if(pushToTalk?.key)releasePushToTalk();
- const a=userSettings.appearance,v=userSettings.voice,isLight=a.theme==='light'||(a.theme==='system'&&matchMedia('(prefers-color-scheme:light)').matches);document.body.classList.toggle('theme-light',isLight);document.body.classList.toggle('theme-amoled',a.theme==='amoled');document.querySelector('meta[name="theme-color"]')?.setAttribute('content',isLight?'#eef1f5':a.theme==='amoled'?'#000000':'#1a1a1e');if(nativeWindows&&window.chrome?.webview)try{window.chrome.webview.postMessage('RODA_THEME\t'+(isLight?'light':'dark'))}catch{}document.body.classList.toggle('compact',!!a.compact);document.body.classList.toggle('high-contrast',!!a.highContrast);document.body.classList.toggle('reduce-motion',!!a.reduceMotion);document.body.classList.toggle('hide-avatars',a.showAvatars===false);document.documentElement.style.setProperty('--chat-font',(Math.min(22,Math.max(12,Number(a.fontSize)||14)))+'px');outputVolume=Math.min(1,Math.max(0,Number(v.outputVolume)??1));callSounds=v.callSounds!==false;screenResolution=SCREEN_RESOLUTION_OPTIONS.some(([value])=>value===v.screenResolution)?v.screenResolution:'1080';screenFps=[15,30,60].includes(Number(v.screenFps))?Number(v.screenFps):30;if(room)draw();
+ const a=userSettings.appearance,v=userSettings.voice,isLight=a.theme==='light'||(a.theme==='system'&&matchMedia('(prefers-color-scheme:light)').matches);document.body.classList.toggle('theme-light',isLight);document.body.classList.toggle('theme-amoled',a.theme==='amoled');document.querySelector('meta[name="theme-color"]')?.setAttribute('content',isLight?'#eef1f5':a.theme==='amoled'?'#000000':'#1a1a1e');if(nativeWindows&&window.chrome?.webview)try{window.chrome.webview.postMessage('RODA_THEME\t'+(isLight?'light':'dark'))}catch{}document.body.classList.toggle('compact',!!a.compact);document.body.classList.toggle('high-contrast',!!a.highContrast);document.body.classList.toggle('reduce-motion',!!a.reduceMotion||!!a.lite);document.body.classList.toggle('discordia-lite',!!a.lite);document.body.classList.toggle('hide-avatars',a.showAvatars===false);document.documentElement.style.setProperty('--chat-font',(Math.min(22,Math.max(12,Number(a.fontSize)||14)))+'px');outputVolume=Math.min(1,Math.max(0,Number(v.outputVolume)??1));callSounds=v.callSounds!==false;screenResolution=SCREEN_RESOLUTION_OPTIONS.some(([value])=>value===v.screenResolution)?v.screenResolution:'1080';screenFps=[15,30,60].includes(Number(v.screenFps))?Number(v.screenFps):30;if(room)draw();
  try{localStorage.setItem('roda-compact',String(!!a.compact));localStorage.setItem('roda-output',String(outputVolume));localStorage.setItem('roda-call-sounds',String(callSounds));localStorage.setItem('roda-devices',JSON.stringify(devicePreferences))}catch{}
 }
 async function loadUserSettings(){
@@ -2505,7 +2511,7 @@ function openSettings(initialPage='account'){
   }else if(page==='profile'){
    body=el('div',{},el('div',{className:'settings-grid'},textField('Pronomes',profileDraft.pronouns,v=>profileDraft.pronouns=v,{max:40}),textField('Cor de destaque',profileDraft.accent_color,v=>profileDraft.accent_color=v,{type:'color'})),textField('Sobre mim',profileDraft.bio,v=>profileDraft.bio=v,{area:true,max:300,placeholder:'Conte um pouco sobre você'}),el('p',{textContent:'O perfil é sincronizado entre seus dispositivos.'}));
   }else if(page==='appearance'){
-   body=el('div',{},themeChoices(draft.appearance.theme,value=>{draft.appearance.theme=value;mark()}),selectField('Espaçamento das mensagens',String(draft.appearance.compact),v=>draft.appearance.compact=v==='true',[['false','Confortável'],['true','Compacto']]),el('label',{textContent:'Tamanho do texto do chat'}),el('input',{type:'range',min:12,max:22,value:draft.appearance.fontSize,oninput:e=>{draft.appearance.fontSize=Number(e.target.value);mark()}}),checkField('Alto contraste',draft.appearance.highContrast,v=>draft.appearance.highContrast=v),checkField('Mostrar avatares nas mensagens',draft.appearance.showAvatars,v=>draft.appearance.showAvatars=v));
+   body=el('div',{},themeChoices(draft.appearance.theme,value=>{draft.appearance.theme=value;mark()}),selectField('Espaçamento das mensagens',String(draft.appearance.compact),v=>draft.appearance.compact=v==='true',[['false','Confortável'],['true','Compacto']]),el('label',{textContent:'Tamanho do texto do chat'}),el('input',{type:'range',min:12,max:22,value:draft.appearance.fontSize,oninput:e=>{draft.appearance.fontSize=Number(e.target.value);mark()}}),checkField('Alto contraste',draft.appearance.highContrast,v=>draft.appearance.highContrast=v),checkField('Mostrar avatares nas mensagens',draft.appearance.showAvatars,v=>draft.appearance.showAvatars=v),checkField('DISCÓRDIA Lite',draft.appearance.lite,v=>draft.appearance.lite=v),el('p',{className:'muted',textContent:'Reduz efeitos visuais e animações. O histórico e a qualidade das chamadas continuam ajustáveis separadamente.'}));
   }else if(page==='accessibility'){
    body=el('div',{},checkField('Reduzir movimentos e animações',draft.appearance.reduceMotion,v=>draft.appearance.reduceMotion=v),el('p',{textContent:'O DISCÓRDIA mantém foco visível, rótulos acessíveis e navegação por teclado. A tecla Esc fecha esta tela quando não há alterações pendentes.'}));
   }else if(page==='voice'){

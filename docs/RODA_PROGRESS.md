@@ -201,7 +201,9 @@ Impacto: restaura assinaturas ao ativar janela. Sem alteração de captura, qual
 - Teste isolado Edge com perfil fictício e respostas interceptadas. A base mostra 60 de 64 mensagens e não oferece página anterior. A execução final solicitou as quatro restantes em 135 ms e manteve a posição de leitura com deslocamento inferior a 2 px. Cobertos horários iguais, filtro de fixadas, foco no resultado e ausência de sobreposição do painel no celular. Regressões automatizadas de mídia e leitura passaram. Capturas locais revisadas em `bin/workspace-amoled-history.png` e `bin/workspace-amoled-mobile.png`.
 - Amostra exploratória equivalente no Edge (base/versão final) antes dos testes de histórico. Carregamento local 160/167 ms, CPU acumulada do roteiro de configurações 54,6/53,6 ms, heap JS 4,73/4,74 MiB. Uma execução por versão, sem evidência de ganho geral. RAM total, FPS, desempenho com chamadas e consultas reais pendentes.
 
-### Matriz compacta — RODA em relação ao Discord
+### Matriz compacta — DISCÓRDIA
+
+Referência experimental em [DISCÓRDIA Master](DISCORDIA_MASTER.md).
 
 | Capacidade | Estado no RODA | Limite ou trabalho restante |
 | --- | --- | --- |
@@ -221,7 +223,9 @@ Impacto: restaura assinaturas ao ativar janela. Sem alteração de captura, qual
 | Soundboard | Implementado, aguardando teste real | Efeitos padrão, favoritos locais por conta, prévia, volume, silenciamento e limite transacional para efeitos padrão. Permissões por servidor e cargo, catálogo personalizado, prévia, favoritos e administração testados localmente. Reprodução real pendente. |
 | Notificações, Windows e PWA | Parcial | Central, alertas e silenciamento local por canal ou servidor. Atalho global para restaurar a janela Windows com registro/liberação testados. Push, teste da tecla física e segundo plano nos dispositivos pendentes. |
 | Beta web e Windows | Pacote preparado localmente | Web/PWA separado do SQL, MSI x64 per-user, prévia, verificador HTTPS e atalho Edge. Provisionamento isolado, duas contas, mídia real e ciclo de instalação em máquina limpa pendentes. |
-| Segurança, infraestrutura e recursos avançados | Pendente | E2EE, contingência externa e itens P2 do prompt mestre pendentes. Produção fora do ambiente de teste. |
+| Infraestrutura | Monitor testado sob demanda | Agenda a cada oito horas preparada na candidata. Configuração do Actions e integração separada na branch padrão pendentes. TURN e token autenticado exigem sessão real. |
+| Tauri, bandeja, PTT global e Lite | Experimental | Frontend preservado, perfil separado e modo de redução de efeitos. Testes físicos de mídia, teclas e comparação de consumo pendentes. |
+| Recursos avançados | Pendente | E2EE, contingência e central administrativa com autorização própria. |
 
 ### Registro anterior
 - Lote continuidade após 3e3bfdf: navegação rápida Ctrl+K/⌘K e botão no cabeçalho, pesquisa sem acentos, setas/Enter/Esc e destinos já carregados (servidores, canais, amigos e configurações). Reutiliza navegação existente, não inicia chamadas automaticamente.

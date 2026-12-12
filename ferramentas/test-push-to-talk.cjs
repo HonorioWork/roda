@@ -19,9 +19,9 @@ const track = {
 };
 const participant={getTrackPublication:()=>({track})};
 const context=vm.createContext({
-  room:{localParticipant:participant},joining:false,mobileCallDevice:()=>false,draw(){},toast(){},
+  room:{localParticipant:participant},joining:false,experimentalTauri:true,setTimeout,clearTimeout,mobileCallDevice:()=>false,draw(){},toast(){},
   userSettings:{voice:{talkKey:'KeyB'}},window:{LivekitClient:{Track:{Source:{Microphone:'mic'}}}},
-  document:{hidden:false,querySelector:()=>null,addEventListener:(name,fn)=>listeners.set(name,fn)},
+  document:{hidden:false,hasFocus:()=>false,querySelector:()=>null,addEventListener:(name,fn)=>listeners.set(name,fn)},
   addEventListener:(name,fn)=>listeners.set(name,fn)
 });
 vm.runInContext(html.slice(start,end),context);
@@ -44,5 +44,18 @@ const key=(name,code='KeyB',blocked=false)=>listeners.get(name)({code,target:{cl
   finishUnmute();await released;
   assert.equal(track.mediaStreamTrack.enabled,false);
   assert.equal(await queue(),undefined);
-  console.log('PASS: configured shortcut, editable input, key release, blur and call exit during unmute');
+  context.room={localParticipant:participant};
+  context.document.hidden=true;
+  context.togglePushToTalk();
+  await queue();
+  listeners.get('discordia-global-talk')({detail:true});
+  await queue();
+  assert.equal(track.mediaStreamTrack.enabled,true);
+  listeners.get('discordia-global-talk')({detail:false});
+  assert.equal(track.mediaStreamTrack.enabled,false);
+  await queue();
+  context.releasePushToTalk(true);
+  listeners.get('discordia-global-talk')({detail:true});
+  assert.equal(track.mediaStreamTrack.enabled,false);
+  console.log('PASS: PTT local/global, foco, release, saída e ausência de áudio sem adesão');
 })().catch(error=>{console.error(error);process.exitCode=1});

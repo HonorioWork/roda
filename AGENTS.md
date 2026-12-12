@@ -10,3 +10,5 @@
 - Preserve o funcionamento de chamadas durante navegação e minimização conforme a plataforma. Saída voluntária deve liberar os dispositivos e impedir restauração indevida. Identifique testes automatizados, simulados e reais separadamente. Validação real requer duas contas e dois aparelhos.
 - Valide autorização no backend, incluindo RLS, Storage e tokens de voz. Use apenas dados fictícios e ambiente isolado para testes de banco e chamadas Beta. Mantenha credenciais privadas fora de logs, arquivos versionados e conversas.
 - Preserve dados, histórico Git e produção. Meta de custo adicional de R$ 0. Publicação, serviços externos, infraestrutura, mudanças em produção e contratação exigem autorização. O servidor reserva é experimental e opcional.
+
+- Preserve a referência Windows 2.0.2 e use perfil separado no [Tauri experimental](docs/DISCORDIA_MASTER.md). Integre [o monitor](docs/INFRAESTRUTURA.md) separadamente após autorização.

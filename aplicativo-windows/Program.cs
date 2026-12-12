@@ -202,6 +202,10 @@ namespace RodaWindows
                 if (DwmSetWindowAttribute(Handle, 20, ref enabled, sizeof(int)) != 0)
                     DwmSetWindowAttribute(Handle, 19, ref enabled, sizeof(int));
                 Color background = dark ? Color.FromArgb(12, 17, 24) : Color.FromArgb(242, 243, 245);
+                int caption = dark ? 0x001B1818 : 0x00F5F3F2;
+                int captionText = dark ? 0x00F5F5F5 : 0x00222222;
+                DwmSetWindowAttribute(Handle, 35, ref caption, sizeof(int));
+                DwmSetWindowAttribute(Handle, 36, ref captionText, sizeof(int));
                 BackColor = background;
                 startupStatus.BackColor = background;
                 startupStatus.ForeColor = dark ? Color.Gainsboro : Color.FromArgb(30, 31, 34);

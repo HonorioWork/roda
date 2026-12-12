@@ -512,6 +512,14 @@ const server = http.createServer(async (req, res) => {
     for(const [width,height] of [[375,812],[390,844],[430,932],[768,900],[1280,720],[1366,768],[1920,1080],[844,390]]){
       await page.setViewportSize({width,height});
       assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`overflow ${width}`);
+      const liteEffects=await page.evaluate(()=>{
+        const before=userSettings.appearance.lite;
+        userSettings.appearance.lite=true;applySettings();
+        const active=document.body.classList.contains('discordia-lite')&&document.body.classList.contains('reduce-motion');
+        userSettings.appearance.lite=before;applySettings();
+        return active&&!document.body.classList.contains('discordia-lite');
+      });
+      assert.equal(liteEffects,true);
       await page.evaluate(()=>openSettings('appearance'));
       assert.equal(await page.getByRole('dialog').isVisible(),true);
       if(width===390){
