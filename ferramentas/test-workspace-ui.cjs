@@ -1081,6 +1081,8 @@ const server = http.createServer(async (req, res) => {
       });
 
       const catA='fixture-category-a',catB='fixture-category-b';
+      let channelSchema='legacy';
+      let channelReads=0;
       await page.route('**/rest/v1/channels?*',async route=>{
         const params=new URL(route.request().url()).searchParams;
         if(route.request().method()==='PATCH'){
@@ -1090,14 +1092,19 @@ const server = http.createServer(async (req, res) => {
           assert.ok([catA,catB].includes(categoryId));
           await route.fulfill({json:{id:'geral-movel',category_id:categoryId}});return;
         }
-        if(params.get('select')?.includes('category_probe')){
-          await route.fulfill({status:400,json:{code:'42703',message:'column category_id does not exist'}});return;
+        channelReads++;
+        if(params.get('select')==='category_id'){
+          assert.equal(params.get('limit'),'0');
+          await route.fulfill({json:[]});return;
         }
-        if(params.get('order')?.includes('position')){
-          await route.fulfill({status:400,json:{code:'42703',message:'column channels.position does not exist'}});return;
-        }
+        assert.equal(params.get('select'),'*');
         assert.equal(params.get('order'),'name.asc');
-        await route.fulfill({json:[{id:'geral-movel',name:'móvel',kind:'text'}]});
+        const legacy={id:'geral-movel',name:'móvel',kind:'text'};
+        const rows=channelSchema==='legacy'?[legacy]:channelSchema==='empty'?[]:[
+          {...legacy,category_id:catA,position:2},
+          {id:'ordem',name:'ordem',kind:'text',category_id:null,position:1}
+        ];
+        await route.fulfill({json:rows});
       });
       await page.route('**/rest/v1/categories?*',route=>route.fulfill({json:[]}));
       await page.route('**/rest/v1/rpc/reorder_roda_categories',async route=>{
@@ -1105,6 +1112,12 @@ const server = http.createServer(async (req, res) => {
         await route.fulfill({json:null});
       });
       assert.equal(await page.evaluate(async()=>{const result=await loadChannelStructure(srv.id);return !result.ready&&result.channels.data[0].id==='geral-movel'}),true);
+      assert.equal(channelReads,1);
+      channelSchema='current';
+      assert.equal(await page.evaluate(async()=>{const result=await loadChannelStructure(srv.id);return result.ready&&result.channels.data[0].id==='ordem'}),true);
+      channelSchema='empty';
+      assert.equal(await page.evaluate(async()=>{const result=await loadChannelStructure(srv.id);return result.ready&&result.channels.data.length===0}),true);
+      channelSchema='legacy';
       await page.evaluate(([a,b])=>{
         viewMode='server';categoriesReady=true;
         serverCategories=[{id:a,name:'Projetos',position:0},{id:b,name:'Equipe',position:1}];

@@ -149,7 +149,7 @@ main{background:#1a1a1e;min-height:0}header{min-height:55px;padding:10px 20px;bo
   <p class="auth-switch" id="auth-switch">Ainda não tem uma conta? <button type="button" id="switch-mode">Crie a sua</button></p>
   <p class="auth-note" id="auth-note">Se recebeu um convite, entre ou crie sua conta para participar.</p>
   <button type="button" id="install-auth" class="auth-link" style="display:block;width:100%;text-align:center;margin-top:12px">📱 Instalar DISCÓRDIA neste aparelho</button>
-  <a id="windows-download" class="pri public-download" href="downloads/Discordia-Beta-Setup-2.0.1.msi" download>⬇ Baixar DISCÓRDIA para Windows</a>
+  <a id="windows-download" class="pri public-download" href="downloads/Discordia-Beta-Setup-2.0.2.msi" download>⬇ Baixar DISCÓRDIA para Windows</a>
   <a class="download-more" href="downloads/">Downloads e instalação sem login</a>
  </div>
 </section>
@@ -649,15 +649,15 @@ function drawSrvs(){
 let serverCategories=[],categoriesReady=false;
 async function loadChannelStructure(serverId){
  const [channels,categories]=await Promise.all([
-  sb.from('channels').select('*,category_probe:category_id').eq('server_id',serverId).order('position').order('name'),
+  sb.from('channels').select('*').eq('server_id',serverId).order('name'),
   sb.from('categories').select('id,name,position').eq('server_id',serverId).order('position').order('name')
  ]);
- if(channels.error&&['42703','PGRST204'].includes(channels.error.code)){
-  const legacy=await sb.from('channels').select('*').eq('server_id',serverId).order('name');
-  if(legacy.data)legacy.data.sort((a,b)=>(a.position??0)-(b.position??0));
-  return {channels:legacy,categories:[],ready:false};
- }
- return {channels,categories:categories.data||[],ready:!channels.error&&!categories.error};
+ const rows=channels.data||[];
+ rows.sort((a,b)=>(a.position??0)-(b.position??0));
+ if(channels.error||categories.error)return {channels,categories:[],ready:false};
+ // Older databases return channels without position or category_id.
+ const ready=rows.length?Object.hasOwn(rows[0],'category_id'):!(await sb.from('channels').select('category_id').eq('server_id',serverId).limit(0)).error;
+ return {channels,categories:ready?categories.data||[]:[],ready};
 }
 async function pickSrv(s){stopSocial();viewMode='server';const attempt=++serverAttempt;parkVoice();srv=s;serverCategories=[];categoriesReady=false;drawSrvs();
  try{const recent=[s.id,...JSON.parse(localStorage.getItem('roda-recent-servers')||'[]').filter(id=>id!==s.id)].slice(0,3);localStorage.setItem('roda-recent-servers',JSON.stringify(recent))}catch{}
@@ -3278,7 +3278,7 @@ function syncAppViewport(){
 syncAppViewport();addEventListener('resize',syncAppViewport,{passive:true});window.visualViewport?.addEventListener('resize',syncAppViewport,{passive:true});
 let installEvent=null;const installButton=$('#install-app'),installAuth=$('#install-auth'),windowsDownload=$('#windows-download');
 const androidDevice=/Android/i.test(navigator.userAgent),windowsDevice=/Windows/i.test(navigator.userAgent),installedApp=()=>matchMedia('(display-mode: standalone)').matches||navigator.standalone===true;
-const downloadWindows=()=>location.assign('downloads/Discordia-Beta-Setup-2.0.1.msi');
+const downloadWindows=()=>location.assign('downloads/Discordia-Beta-Setup-2.0.2.msi');
 const versionAtLeast=(current,required)=>{const a=String(current).split('.').map(Number),b=String(required).split('.').map(Number);for(let i=0;i<Math.max(a.length,b.length);i++){if((a[i]||0)>(b[i]||0))return true;if((a[i]||0)<(b[i]||0))return false}return true};
 function offerNativeUpdate(){
  if(!nativeWindows||!nativeVersion||versionAtLeast(nativeVersion,'2.0.1')||document.querySelector('#native-update'))return;

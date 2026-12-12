@@ -1,4 +1,4 @@
-const CACHE='roda-shell-v66';
+const CACHE='roda-shell-v67';
 const SHELL=['./','./index.html','./assets/styles/theme.css?v=52','./assets/styles/theme-roda-yellow.css?v=52','./icons/icon.svg','./manifest.webmanifest','./icons/icon-192.png','./icons/icon-512.png','./icons/icon-maskable-512.png','./icons/ui-symbols.svg','./icons/discordia-symbol.svg'];
 SHELL.push('./assets/workspace-layout.js','./assets/brand.js');
 SHELL.push('./assets/styles/black-yellow.css?v=3','./assets/styles/community.css?v=1','./assets/styles/discordia.css?v=1');
@@ -17,7 +17,7 @@ self.addEventListener('fetch',event=>{
   const page=new URL(event.request.url);
   const root=new URL(self.registration.scope);
   if(page.pathname!==root.pathname&&page.pathname!==new URL('index.html',root).pathname)return;
-  event.respondWith(fetch(event.request).then(response=>{
+  event.respondWith(fetch(event.request,{cache:'no-store'}).then(response=>{
    if(response.ok){const copy=response.clone();caches.open(CACHE).then(cache=>cache.put('./index.html',copy))}
    return response;
   }).catch(()=>caches.match('./index.html')));

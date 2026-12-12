@@ -40,7 +40,7 @@ $Web = Join-Path $Preview 'web'
 $WebFragment = Join-Path $Build.FullName 'DiscordiaWeb.wxs'
 $InstallerObject = Join-Path $Build.FullName 'DiscordiaBeta.wixobj'
 $WebObject = Join-Path $Build.FullName 'DiscordiaWeb.wixobj'
-$Msi = Join-Path $Out.FullName 'Discordia-Beta-Setup-2.0.1.msi'
+$Msi = Join-Path $Out.FullName 'Discordia-Beta-Setup-2.0.2.msi'
 Push-Location (Join-Path $Root 'installer-windows')
 try {
     Invoke-BuildTool (Join-Path $WixBin 'heat.exe') @('dir', $Web, '-cg', 'DiscordiaWeb', '-dr', 'INSTALLFOLDER',
@@ -55,7 +55,7 @@ Copy-Item -LiteralPath $Web -Destination $Stage.FullName -Recurse -Force
 $Downloads = New-Item -ItemType Directory -Force -Path (Join-Path $Out.FullName 'downloads')
 Copy-Item -LiteralPath $Msi -Destination $Downloads.FullName
 if ($Online) {
-    $Manifest = @{ version = '2.0.1'; sha256 = (Get-FileHash -LiteralPath $Msi -Algorithm SHA256).Hash }
+    $Manifest = @{ version = '2.0.2'; sha256 = (Get-FileHash -LiteralPath $Msi -Algorithm SHA256).Hash }
     $Manifest | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Out.FullName 'discordia-windows.json') -Encoding ascii
 }
 Get-Item -LiteralPath $Application, $Msi | Select-Object FullName, Length

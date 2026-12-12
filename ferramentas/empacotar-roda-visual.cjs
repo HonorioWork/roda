@@ -55,8 +55,8 @@ module.exports=http.createServer(async (request,response)=>{
   try{
     const url=new URL(request.url,'http://127.0.0.1');
     const relative=decodeURIComponent(url.pathname.endsWith('/')?url.pathname+'index.html':url.pathname);
-    const isInstaller=${discordia}&&relative==='/downloads/Discordia-Beta-Setup-2.0.1.msi';
-    const file=isInstaller?path.join(__dirname,'downloads','Discordia-Beta-Setup-2.0.1.msi'):path.resolve(root,'.'+relative);
+    const isInstaller=${discordia}&&relative==='/downloads/Discordia-Beta-Setup-2.0.2.msi';
+    const file=isInstaller?path.join(__dirname,'downloads','Discordia-Beta-Setup-2.0.2.msi'):path.resolve(root,'.'+relative);
     if(!isInstaller&&!file.startsWith(root+path.sep))throw new Error('Caminho inválido');
     const body=await fs.promises.readFile(file);
     response.writeHead(200,{'Content-Type':mime[path.extname(file).slice(1)]||'application/octet-stream',

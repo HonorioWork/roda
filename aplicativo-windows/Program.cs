@@ -20,8 +20,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: System.Reflection.AssemblyTitle("DISCÓRDIA")]
 [assembly: System.Reflection.AssemblyProduct("DISCÓRDIA")]
 [assembly: System.Reflection.AssemblyCompany("HonorioWork")]
-[assembly: System.Reflection.AssemblyVersion("2.0.1.0")]
-[assembly: System.Reflection.AssemblyFileVersion("2.0.1.0")]
+[assembly: System.Reflection.AssemblyVersion("2.0.2.0")]
+[assembly: System.Reflection.AssemblyFileVersion("2.0.2.0")]
 
 namespace RodaWindows
 {
@@ -39,7 +39,7 @@ namespace RodaWindows
 
     internal sealed class RodaWindow : Form
     {
-        private const string CurrentVersion = "2.0.1";
+        private const string CurrentVersion = "2.0.2";
         private const string AppName = "DISCÓRDIA Beta";
         private const string PreviewOrigin = "https://discordia.local";
 #if DISCORDIA_ONLINE
@@ -297,7 +297,10 @@ namespace RodaWindows
 
                 startupStatus.Visible = false;
                 webView.Visible = true;
-                core.Navigate(appOrigin + "/index.html?app=windows&beta=1&versao=" + CurrentVersion);
+                string page = appOrigin + "/index.html?app=windows&beta=1&versao=" + CurrentVersion;
+                if (appOrigin != PreviewOrigin)
+                    page += "&launch=" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                core.Navigate(page);
             }
             catch (WebView2RuntimeNotFoundException)
             {
