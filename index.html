@@ -169,7 +169,8 @@ main{background:#1a1a1e;min-height:0}header{min-height:55px;padding:10px 20px;bo
 <script>
 const CFG={URL:"https://vrqqvfhggugyrtboxklz.supabase.co",KEY:"sb_publishable_c7WqfKvwaO9BZvrsXq8wqA_yIYcg5Oz"};
 const $=s=>document.querySelector(s);
-const nativeWindows=new URLSearchParams(location.search).get('app')==='windows';
+const experimentalTauri=window.discordiaTauri===true;
+const nativeWindows=experimentalTauri||new URLSearchParams(location.search).get('app')==='windows';
 if(nativeWindows)document.documentElement.classList.add('native-windows');
 const windowsAppMatch=navigator.userAgent.match(/RodaWindows\/([\d.]+)/i),nativeVersion=windowsAppMatch?.[1]||null;
 let nativeWindowHidden=false;
@@ -1626,12 +1627,11 @@ function togglePushToTalk(){
 function talkInputBlocked(target){
  return !!target?.closest?.('input,textarea,select,button:not(#call-push-to-talk),[contenteditable]:not([contenteditable=false])')||!!document.querySelector('dialog[open]');
 }
-addEventListener('keydown',event=>{
+function beginPushToTalk(key){
  const state=pushToTalk;
- if(!state||state.key||event.code!==talkKey()||event.repeat||event.ctrlKey||event.metaKey||event.altKey||
-    room?.localParticipant!==state.participant||document.hidden||talkInputBlocked(event.target))return;
+ if(!state||state.key||room?.localParticipant!==state.participant||joining)return;
  if(talkTrack(state.participant)!==state.track){releasePushToTalk(true);draw();return}
- event.preventDefault();state.key=event.code;
+ state.key=key;
  enqueueTalk(state,async()=>{
   if(pushToTalk!==state||!state.key||room?.localParticipant!==state.participant)return;
   if(state.track.mediaStreamTrack?.readyState!=='live'||state.track.getProcessor?.()?.inputEnded?.()){releasePushToTalk(true);draw();return}
@@ -1641,7 +1641,32 @@ addEventListener('keydown',event=>{
   }else state.track.mediaStreamTrack.enabled=true;
   if(room?.localParticipant===state.participant)draw();
  });
+}
+addEventListener('keydown',event=>{
+ if(!pushToTalk||event.code!==talkKey()||event.repeat||event.ctrlKey||event.metaKey||event.altKey||
+    document.hidden||talkInputBlocked(event.target))return;
+ event.preventDefault();beginPushToTalk(event.code);
 });
+if(typeof experimentalTauri!=='undefined'&&experimentalTauri){
+ let talkTimeout;
+ addEventListener('discordia-global-talk',event=>{
+  if(event.detail===false){
+   clearTimeout(talkTimeout);
+   if(pushToTalk?.key==='native-global')releasePushToTalk();
+   return;
+  }
+  if(event.detail!==true||!pushToTalk||pushToTalk.key||document.querySelector('dialog[open]')||
+     (!document.hidden&&document.hasFocus()&&talkInputBlocked(document.activeElement)))return;
+  beginPushToTalk('native-global');
+  talkTimeout=setTimeout(()=>{if(pushToTalk?.key==='native-global')releasePushToTalk()},30_000);
+ });
+ addEventListener('discordia-native-visibility',event=>{
+  if(typeof event.detail==='boolean'){
+   if(event.detail&&pushToTalk?.key)releasePushToTalk();
+   setNativeBackgroundMemory(event.detail);
+  }
+ });
+}
 addEventListener('keyup',event=>{if(event.code===pushToTalk?.key)releasePushToTalk()});
 addEventListener('blur',()=>{if(pushToTalk?.key)releasePushToTalk()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden&&pushToTalk?.key)releasePushToTalk()});
@@ -2618,7 +2643,7 @@ let callSignalChannel=null,incomingCall=null,outgoingCall=null,ringTimer=null,ca
 let appNotifications=[],unreadNotifications=0;
 try{appNotifications=JSON.parse(localStorage.getItem('roda-notifications')||'[]').slice(0,30)}catch{}
 function systemNotificationState(){
- if(nativeWindows)return{text:'Ativos no Windows. Mensagens e chamadas aparecem no canto quando a DISCÓRDIA está na bandeja.',action:'Testar notificação'};
+ if(nativeWindows&&!experimentalTauri)return{text:'Ativos no Windows. Mensagens e chamadas aparecem no canto quando a DISCÓRDIA está na bandeja.',action:'Testar notificação'};
  if(!('Notification' in window))return{text:'Os avisos internos estão ativos. Este navegador não oferece notificações do sistema.',action:'Testar aviso interno'};
  if(Notification.permission==='granted')return{text:'Permitidos. O DISCÓRDIA também pode avisar quando estiver em segundo plano.',action:'Testar notificações'};
  if(Notification.permission==='denied')return{text:'Bloqueados pelo navegador. Os avisos internos e o toque continuam ativos; para avisos fora da DISCÓRDIA, libere a permissão nas configurações do site.',action:'Como liberar no navegador'};
@@ -2637,7 +2662,7 @@ const appIsBackgrounded=()=>nativeWindows?nativeWindowHidden:document.hidden;
 function showSystemNotification(title,body,tag='roda',force=false){
  if(!force&&!appIsBackgrounded())return;
  if(!force&&normalizePresenceStatus(prof?.status)==='busy')return;
- if(nativeWindows){notifyNativeWindows(title,body);return}
+ if(nativeWindows&&!experimentalTauri){notifyNativeWindows(title,body);return}
  if('Notification' in window&&Notification.permission==='granted')try{const notification=new Notification(title,{body,icon:'icons/icon-192.png',tag});notification.onclick=()=>{window.focus();notification.close()}}catch{}
 }
 const notificationBody=message=>String(message?.content||'').trim()||(message?.attachment_name?'Enviou '+message.attachment_name:'Enviou uma nova mensagem');

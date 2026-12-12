@@ -1,0 +1,31 @@
+name: DISCÓRDIA Experimental Windows
+on:
+  push:
+    branches: [experimental/master-update]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.ref == 'refs/heads/experimental/master-update'
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compilar e empacotar (demonstração isolada)
+        working-directory: desktop-tauri
+        run: |
+          rustc --version
+          node --version
+          npx --yes @tauri-apps/cli@2.13.0 build --bundles msi
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: Discordia-Experimental-Windows
+          path: |
+            desktop-tauri/src-tauri/target/release/discordia-experimental.exe
+            desktop-tauri/src-tauri/target/release/bundle/msi/*.msi
+            desktop-tauri/src-tauri/Cargo.lock
+          if-no-files-found: error
+          retention-days: 7

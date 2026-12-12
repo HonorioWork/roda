@@ -1,0 +1,21 @@
+[package]
+name = "discordia-experimental"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.92"
+publish = false
+default-run = "discordia-experimental"
+
+[build-dependencies]
+tauri-build = "=2.8.0"
+
+[dependencies]
+tauri = { version = "=2.13.0", features = ["tray-icon"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+tauri-plugin-single-instance = "=2.5.5"
+tauri-plugin-global-shortcut = "=2.4.1"
+tauri-plugin-autostart = "=2.7.0"
+windows-sys = { version = "0.61", features = ["Win32_Graphics_Dwm", "Win32_Foundation"] }
