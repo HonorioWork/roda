@@ -3,7 +3,7 @@
 DISCÓRDIA é um app de comunidade com mensagens, canais, voz, vídeo e compartilhamento de tela.
 
 
-[Instalação, teste e publicação do Beta](docs/DISCORDIA_BETA.md)
+[Abrir DISCÓRDIA](https://honoriowork.github.io/roda/) · [Instalação, teste e publicação do Beta](docs/DISCORDIA_BETA.md)
 
 ## Estrutura
 

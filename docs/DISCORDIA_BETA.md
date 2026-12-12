@@ -9,7 +9,11 @@ Protótipo funcional local de comunidades, chat, amigos, DMs, perfil, ajustes e 
 - O Beta Windows tem instalação e perfil separados da versão anterior. Para atualizar, feche o aplicativo pela bandeja e execute um MSI Beta de versão superior. Para desinstalar, use **Configurações → Aplicativos instalados**. O perfil Beta em `%LOCALAPPDATA%\DiscordiaBeta` pode ser guardado para reinstalação. Para preservar sua conta e dados do RODA, mantenha a instalação e o perfil antigos. A sessão depende da origem e do projeto de autenticação.
 - Após ativar a origem HTTPS isolada, grave apenas essa origem em `%LOCALAPPDATA%\DiscordiaBeta\beta-origin.txt` com o aplicativo fechado. Remova esse arquivo para voltar à demonstração. No Android, iPhone e desktop, abra a mesma origem pelo navegador. A instalação pela tela inicial é uma PWA. Captura de tela com áudio, segundo plano e PiP dependem do navegador e do sistema.
 
-## Ativação e publicação
+## Versão online
+
+O [DISCÓRDIA](https://honoriowork.github.io/roda/) usa o endereço existente para preservar os links, o armazenamento do navegador e a identidade do PWA. O instalador da [página de download](https://honoriowork.github.io/roda/downloads/) abre esse site. O pacote local continua disponível para testes isolados. Para reproduzir o instalador online, use a opção `-Online` no script de compilação.
+
+## Ativação do ambiente de teste isolado
 
 A lista única de ações do proprietário está no [roteiro de chamadas](ROTEIRO_CHAMADAS.md). O gerador produz o site web/PWA e os arquivos de configuração isolados. Hospede apenas a pasta `web`. Mantenha os segredos LiveKit nas funções do Supabase e use apenas a chave pública no navegador. Confirme a conectividade em duas redes, incluindo o fallback TURN quando a rede limitar UDP. Para cópias regulares, exporte o banco e faça backup dos objetos de Storage separadamente. [Guia de backups do Supabase](https://supabase.com/docs/guides/platform/backups) · [Conectividade LiveKit](https://docs.livekit.io/deploy/admin/firewall/)
 

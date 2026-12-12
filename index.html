@@ -2636,7 +2636,7 @@ function pushAppNotification(title,body,kind='info'){
 function notifyNativeWindows(title,body){
  if(!nativeWindows)return;try{const clean=value=>String(value||'').replace(/[\t\r\n]+/g,' ').slice(0,180);window.chrome?.webview?.postMessage('RODA_NOTIFY\t'+clean(title)+'\t'+clean(body))}catch{}
 }
-function notifyNativeCallRinging(active,caller=''){if(!nativeWindows)return;try{const clean=String(caller||'Chamada privada').replace(/[\t\r\n]+/g,' ').slice(0,120);window.chrome?.webview?.postMessage(active?'RODA_CALL_START\tRoda\t'+clean:'RODA_CALL_STOP')}catch{}}
+function notifyNativeCallRinging(active,caller=''){if(!nativeWindows)return;try{const clean=String(caller||'Chamada privada').replace(/[\t\r\n]+/g,' ').slice(0,120);window.chrome?.webview?.postMessage(active?'RODA_CALL_START\t'+APP_BRAND.name+'\t'+clean:'RODA_CALL_STOP')}catch{}}
 const appIsBackgrounded=()=>nativeWindows?nativeWindowHidden:document.hidden;
 function showSystemNotification(title,body,tag='roda',force=false){
  if(!force&&!appIsBackgrounded())return;

@@ -1,13 +1,16 @@
 param(
     [Parameter(Mandatory = $true)][string]$WixBin,
-    [string]$WebView2Dist
+    [string]$WebView2Dist,
+    [switch]$Online
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path $PSScriptRoot -Parent
 if (-not $WebView2Dist) { $WebView2Dist = Join-Path $Root 'aplicativo-windows/dist' }
 $WixBin = (Resolve-Path -LiteralPath $WixBin).Path
 $WebView2Dist = (Resolve-Path -LiteralPath $WebView2Dist).Path
-$Out = New-Item -ItemType Directory -Force -Path (Join-Path $Root 'bin/discordia-beta-local')
+$Preview = Join-Path $Root 'bin/discordia-beta-local'
+$OutputFolder = if ($Online) { Join-Path $Root 'bin/discordia-online' } else { $Preview }
+$Out = New-Item -ItemType Directory -Force -Path $OutputFolder
 $Stage = New-Item -ItemType Directory -Force -Path (Join-Path $Out.FullName 'windows')
 $Build = New-Item -ItemType Directory -Force -Path (Join-Path $Out.FullName 'obj')
 function Invoke-BuildTool([string]$Exe, [string[]]$ArgsList) {
@@ -26,12 +29,14 @@ Copy-Item -LiteralPath (Join-Path $Root 'aplicativo-windows/LEIAME.txt') -Destin
 $Compiler = Join-Path $env:WINDIR 'Microsoft.NET/Framework64/v4.0.30319/csc.exe'
 $Icon = Join-Path $Root 'icons/discordia.ico'
 $Application = Join-Path $Stage.FullName 'Discordia.exe'
-Invoke-BuildTool $Compiler @('/nologo', '/target:winexe', '/platform:x64', '/codepage:65001',
+$CompilerOptions = @('/nologo', '/target:winexe', '/platform:x64', '/codepage:65001',
     "/out:$Application", "/win32icon:$Icon", '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll',
     "/reference:$(Join-Path $Stage.FullName $Core)", "/reference:$(Join-Path $Stage.FullName $Forms)",
     (Join-Path $Root 'aplicativo-windows/Program.cs'))
+if ($Online) { $CompilerOptions += '/define:DISCORDIA_ONLINE' }
+Invoke-BuildTool $Compiler $CompilerOptions
 
-$Web = Join-Path $Out.FullName 'web'
+$Web = Join-Path $Preview 'web'
 $WebFragment = Join-Path $Build.FullName 'DiscordiaWeb.wxs'
 $InstallerObject = Join-Path $Build.FullName 'DiscordiaBeta.wixobj'
 $WebObject = Join-Path $Build.FullName 'DiscordiaWeb.wixobj'

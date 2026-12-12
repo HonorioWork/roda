@@ -34,6 +34,11 @@ namespace RodaWindows
         private const string CurrentVersion = "2.0.0";
         private const string AppName = "DISCÓRDIA Beta";
         private const string PreviewOrigin = "https://discordia.local";
+#if DISCORDIA_ONLINE
+        private const string DefaultAppSite = "https://honoriowork.github.io/roda";
+#else
+        private const string DefaultAppSite = PreviewOrigin;
+#endif
         private const int RestoreHotKeyId = 1;
         private const int WmHotKey = 0x0312;
         private const uint RestoreHotKeyModifiers = 0x4000 | 0x0002 | 0x0004; // No repeat, Ctrl, Shift.
@@ -101,7 +106,7 @@ namespace RodaWindows
                 ForeColor = Color.Gainsboro,
                 BackColor = Color.FromArgb(12, 17, 24),
                 Font = new Font("Segoe UI", 12),
-                Text = "Verificando atualizações…"
+                Text = "Abrindo a DISCÓRDIA…"
             };
             Controls.Add(webView);
             Controls.Add(startupStatus);
@@ -295,7 +300,7 @@ namespace RodaWindows
         private static string ReadBetaOrigin()
         {
             string file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DiscordiaBeta", "beta-origin.txt");
-            if (!File.Exists(file)) return PreviewOrigin;
+            if (!File.Exists(file)) return DefaultAppSite;
             Uri uri;
             if (!Uri.TryCreate(File.ReadAllText(file).Trim(), UriKind.Absolute, out uri) ||
                 uri.Scheme != Uri.UriSchemeHttps || uri.IsLoopback || uri.UserInfo.Length != 0 ||
@@ -308,8 +313,11 @@ namespace RodaWindows
         private static bool IsAppOrigin(string address, string origin)
         {
             Uri uri;
-            return Uri.TryCreate(address, UriKind.Absolute, out uri) && uri.UserInfo.Length == 0 &&
-                string.Equals(uri.GetLeftPart(UriPartial.Authority), origin, StringComparison.OrdinalIgnoreCase);
+            if (!Uri.TryCreate(address, UriKind.Absolute, out uri) || uri.UserInfo.Length != 0) return false;
+            Uri site = new Uri(origin);
+            if (!string.Equals(uri.GetLeftPart(UriPartial.Authority), site.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase)) return false;
+            string path = site.AbsolutePath.TrimEnd('/');
+            return path.Length == 0 || uri.AbsolutePath == path || uri.AbsolutePath.StartsWith(path + "/", StringComparison.Ordinal);
         }
 
         private static void OpenExternal(string address)

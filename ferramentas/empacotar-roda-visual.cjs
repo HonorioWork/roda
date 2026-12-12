@@ -10,7 +10,13 @@ const web=path.join(destination,'web');
 fs.mkdirSync(web,{recursive:true});
 for(const directory of ['assets','icons'])fs.cpSync(path.join(root,directory),path.join(web,directory),{recursive:true});
 for(const file of ['manifest.webmanifest'])fs.copyFileSync(path.join(root,file),path.join(web,file));
-if(discordia)fs.cpSync(path.join(root,'downloads','index.html'),path.join(web,'downloads','index.html'));
+if(discordia){
+ const folder=path.join(web,'downloads');
+ fs.mkdirSync(folder,{recursive:true});
+ const download=fs.readFileSync(path.join(root,'downloads','index.html'),'utf8')
+  .replace('O instalador abre a versão online do DISCÓRDIA.','O instalador abre a demonstração local do DISCÓRDIA.');
+ fs.writeFileSync(path.join(folder,'index.html'),download);
+}
 function isolateIndex(source){
  const index=(community?source.replace('<body>','<body data-community-preview>'):source)
  .replace(/<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/[^"]+"><\/script>/g,'')
