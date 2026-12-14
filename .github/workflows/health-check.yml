@@ -1,0 +1,27 @@
+name: Disponibilidade DISCÓRDIA
+on:
+  schedule:
+    - cron: '17 */8 * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: discordia-infra-health
+  cancel-in-progress: false
+jobs:
+  health:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Diagnóstico somente leitura
+        run: node ferramentas/infra-health.cjs
+        env:
+          DISCORDIA_WEB_URL: ${{ vars.DISCORDIA_WEB_URL }}
+          DISCORDIA_SUPABASE_URL: ${{ secrets.DISCORDIA_SUPABASE_URL }}
+          DISCORDIA_SUPABASE_KEY: ${{ secrets.DISCORDIA_SUPABASE_PUBLISHABLE_KEY }}
+          DISCORDIA_LIVEKIT_URL: ${{ secrets.DISCORDIA_LIVEKIT_URL }}
+          DISCORDIA_STUN: ${{ vars.DISCORDIA_STUN }}
